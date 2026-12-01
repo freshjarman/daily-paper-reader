@@ -1,0 +1,1624 @@
+Neural Marked Point Processes for Health
+Insurance Claims
+Eva Flonner
+November 2026
+Abstract
+Health insurance claims exhibit temporal dependence, as previous claims may provide
+information about the timing, type and amount of subsequent claims. Such dependencies
+are difficult to capture with traditional actuarial models based on aggregated claim counts.
+We investigate a neural marked point process in which a causal Transformer represents
+individual claim histories and determines type-specific conditional intensities, allowing for
+self-excitation and interactions between claim types. The framework also incorporates
+conditional severity distributions, reporting delays and stochastic medical-cost inflation.
+We develop a likelihood-based calibration procedure that accounts for incomplete claim
+reporting and evaluate the model using both simulated and empirical data. A simulation
+study with 10,000 insurance contracts examines the recovery of known claim dynamics,
+while an application to MEPS-derived medical-event data assesses predictive performance.
+The fitted model reproduces the main patterns in claim frequencies and severities, although
+some discrepancies remain in the tails of the distributions. On the MEPS data, the
+neural model achieves better predictive performance than two generalized linear model
+benchmarks in terms of claim-count deviance and expenditure discrimination.
+Keywords: neural marked point process; claim histories; likelihood calibration; self-excitation;
+reporting delay; medical inflation; Medical Expenditure Panel Survey.
+1
+Introduction
+Consider two beneficiaries who each generate the same number of health insurance claims in a
+year. For one, several outpatient claims follow an inpatient admission within a short period;
+for the other, the claims are spread over several months. The annual totals are identical, but
+the claim histories differ in their timing and sequence. In classical actuarial frequency models,
+claims are commonly aggregated into annual counts, so these differences are not explicitly
+taken into account.
+This paper investigates whether neural marked point processes provide a useful alternative
+to classical actuarial models for predicting health-insurance claims. In particular, we examine
+whether incorporating the timing, type and amount of previous claims improves predictive
+performance compared with generalized linear models, which typically rely on aggregated
+claim counts and policyholder characteristics. To this end, we consider a neural marked point
+process in which a causal Transformer summarizes individual claim histories and determines
+type-specific conditional intensities. This allows the model to capture self-excitation and more
+general dependencies between successive claims without imposing a particular functional form.
+The framework further includes conditional claim severity distributions, reporting delays and
+a stochastic medical-cost index. We evaluate the model through a simulation study with a
+known data-generating process and an empirical application to health-insurance claims data,
+focusing on calibration quality and out-of-sample predictive performance.
+1
+arXiv:2611.21326v2  [q-fin.RM]  23 Nov 2026
+
+
+Neural marked point processes for health claims
+Working manuscript
+The modeling choice builds on studies of predictive learning from insurance claims, which
+show that previous utilization and its temporal structure can be informative for future
+expenditure (Morid et al., 2019, 2020; Drewe-Boss et al., 2022). More closely related to our
+approach are marked point-process models of medical event histories and neural temporal point
+processes (Enguehard et al., 2020; Mews et al., 2023). Section 2 reviews these contributions
+and discusses their different modeling approaches and prediction targets. Our contribution
+lies in developing and evaluating a neural marked point-process framework tailored to the
+characteristics of health insurance claims. We investigate whether the fitted model adequately
+reproduces the distributions of claim occurrences and amounts at both the individual and
+aggregate levels, and whether incorporating individual claim histories improves predictive
+performance relative to conventional actuarial benchmarks.
+Calibrating a neural marked point process requires accounting not only for the claims that
+occur, but also for the periods during which no claims are observed. This is particularly
+challenging in health insurance, where claims are often reported with a delay. At any given
+valuation date, some claims may already have occurred without being known to the insurer.
+Since the occurrence of a claim can influence the intensity of subsequent claims, these unreported
+events complicate the estimation of the model. In addition, changes in claim amounts over time
+may reflect medical inflation as well as changes in the characteristics of insured individuals
+and the types of claims they generate. We address these issues by incorporating reporting
+delays and a stochastic medical-cost index into the modeling framework, and by developing a
+likelihood-based calibration procedure that accounts for the available claim histories.
+Two studies are used to evaluate calibration. The first is a controlled simulation of 10,000
+health-insurance contracts generated from a process specified independently of the neural
+network. It contains self- and cross-excitation, individual heterogeneity, claim severity, delayed
+reporting and medical inflation. Comparing the fitted model with this known generator shows
+which features the method recovers and where it fails. The second study uses processed MEPS-
+based event histories. It assesses in-sample frequencies, between-person count heterogeneity
+and claim-amount distributions, followed by forecasts for a held-out calendar year. The forecast
+results are compared with two generalized linear models, including one with coarse summaries
+of prior experience. Because the datasets answer different questions, simulation recovery and
+observational predictive performance are reported separately throughout.
+The mathematical specification and likelihood are developed first, followed by the calibration
+algorithm. We then present the controlled simulation and the MEPS-based results. The latter
+records are medical utilization and expenditure events, not verified insurer claim-receipt records;
+consequently, they cannot independently validate the reporting-delay model. The paper ends
+by discussing the remaining uncertainty about the benefits of neural history dependence,
+especially the need for direct excitation diagnostics and matched baselines.
+2
+Related literature
+Machine learning has been applied extensively to health-insurance records, but the statistical
+target in much of this work is an individual’s total expenditure over a subsequent year
+rather than the sequence of events that generates it. In an early comparison based on US
+insurer records, Morid et al. (2018) evaluated several supervised-learning approaches to annual
+healthcare cost prediction. Gradient boosting performed best overall in their study, while
+neural networks and ridge regression were competitive for high-cost individuals. Using French
+national claims data, Vimont et al. (2022) likewise compared a generalized linear model, random
+forests and a neural network for individual expenditure prediction. They found that random
+forests performed best when richer sets of predictors were available. Together, these studies
+illustrate that more flexible models do not necessarily provide better predictions and that their
+2
+
+
+Neural marked point processes for health claims
+Working manuscript
+performance must be assessed empirically. Accordingly, we evaluate the predictive performance
+of our neural marked point process against two generalized linear model benchmarks.
+A separate strand of the literature examines the predictive value of temporal information in
+insurance claims. Morid et al. (2019) used fine-grained time windows and features capturing
+changes in utilization and expenditure, demonstrating improvements in subsequent cost
+prediction compared with coarser representations. Morid et al. (2020) employed convolutional
+neural networks to identify patterns in multivariate time series of medical and pharmacy
+claims. Both studies provide evidence that information about previous utilization can improve
+expenditure predictions.
+However, their approaches represent claim histories in discrete
+time and focus on predicting aggregate future costs. In contrast, we model individual claim
+occurrences through history-dependent, type-specific conditional intensities, together with
+conditional distributions for claim amounts. This allows the timing, type and severity of
+previous claims to inform predictions of subsequent claim occurrences and expenditures.
+Further studies have investigated the prediction of healthcare expenditures and medical
+events using large administrative claims databases. Drewe-Boss et al. (2022) trained a deep
+neural network on records from approximately 1.4 million members of German statutory
+health insurers and reported improvements in one-year expenditure prediction over ridge
+regression and other benchmark models. Morid and Sheng (2025) examined the role of patient
+heterogeneity and different sources of claims information in deep-learning-based expenditure
+prediction. While these studies focus on predicting future healthcare costs, Yoshimoto et al.
+(2024) considered the occurrence of specific medical events using a large Japanese insurance
+claims database. Their approach predicts whether an event occurs within a given time horizon,
+whereas our model describes the timing and type of individual claim occurrences through
+history-dependent conditional intensities, together with the associated claim amounts.
+The predictive value of temporal information may also depend on how claim histories are
+represented and on the prediction task. Faujour et al. (2026) compared frequency-based
+and sequential classifiers using simulated patient trajectories derived from healthcare claims.
+They found that sequential methods benefited from information about event order, while the
+inclusion of explicit timing information provided limited additional improvements for their
+classification task. These findings suggest that the benefits of incorporating detailed temporal
+information cannot be taken for granted. In our framework, event times enter the specification
+of the conditional claim intensities, allowing the distribution of future occurrences to depend on
+the timing and sequence of previous claims. However, our numerical studies do not separately
+quantify the predictive contribution of exact event timing relative to event order or aggregated
+claim histories.
+Marked point processes provide a natural framework for jointly modeling the timing and
+characteristics of healthcare events. Mews et al. (2023) applied a Markov-modulated marked
+Poisson process to physician consultations recorded in German medical claims data. In their
+model, both the occurrence intensity and the mark distribution depend on an unobserved
+disease state, allowing temporal dependence between consultations to arise through changes
+in the underlying health status. More flexible representations of event dependence have
+been developed in the literature on neural temporal point processes. Mei and Eisner (2017)
+introduced a neural self-modulating point process, while Zuo et al. (2020) proposed an attention-
+based approach to modeling event sequences. These models allow conditional event intensities
+to depend on representations of preceding events without imposing a fixed parametric structure
+on their temporal dependence. In a healthcare setting, Enguehard et al. (2020) applied
+neural temporal point processes to electronic health records, jointly modeling the timing and
+characteristics of medical encounters.
+Building on this literature, we develop a neural marked point-process model for individual
+health insurance claims in which a Transformer representation of past claim histories determines
+3
+
+
+Neural marked point processes for health claims
+Working manuscript
+type-specific conditional intensities, while a separate component models conditional claim
+severities.
+Unlike the latent-state approach of Mews et al. (2023), our model does not
+specify an underlying disease process through a finite number of unobserved states, but learns
+associations between previous claims and subsequent claim occurrences directly from their
+observed histories.
+Particular attention is given to features of insurance data, including
+differences in policy exposure, reporting delays and changes in medical costs over calendar
+time. These aspects have a long tradition in actuarial modeling, notably in the marked-
+Poisson framework of Norberg (1993) and the reporting-delay analysis of Verrall and Wüthrich
+(2016). Our contribution is to incorporate these elements into a neural marked point-process
+framework and examine its ability to reproduce and predict claim frequencies, severities and
+their dependence structure. We evaluate the model using simulated and empirical data and
+compare its predictive performance with two generalized linear model benchmarks.
+3
+The neural marked point process model
+We work on a filtered probability space (Ω, F, (Ft)0≤t≤τ, P) satisfying the usual conditions,
+where τ > 0 denotes a common valuation date. We consider a portfolio of n insured lives,
+indexed by i = 1, . . . , n, and distinguish K claim types, indexed by k = 1, . . . , K. Insured i
+is observed over an exposure interval [oi, ei] ⊆[0, τ], where oi and ei denote the beginning
+and end of observed coverage, respectively. Coverage may terminate through death, lapse or
+administrative censoring.
+The complete claim history of insured i consists of marked events (Tij, Kij, Cij, Dij), indexed
+by j in order of occurrence. Here, Tij ∈[oi, ei] denotes the occurrence or treatment time,
+Kij ∈{1, . . . , K} the claim type, Cij > 0 the claim amount and Dij > 0 the reporting delay.
+The corresponding reporting time is Rij = Tij + Dij.
+For each insured i and claim type k, we define the counting process
+Nik(t) =
+X
+j
+1{Tij≤t, Kij=k},
+0 ≤t ≤τ,
+(1)
+where the sum extends over all claim occurrences during the exposure interval. Thus, Nik(t)
+counts the number of type-k claims incurred by insured i up to time t.
+We interpret (Ft)0≤t≤τ as the full-information filtration, containing the claim occurrences
+and associated marks up to time t, together with the relevant baseline information. We assume
+that the counting processes are adapted, non-explosive and admit nonnegative, predictable
+conditional intensities λik(t) satisfying the required local integrability conditions. In particular,
+the processes
+Mik(t) = Nik(t) −
+Z t
+0
+λik(u) du
+(2)
+are (Ft)-local martingales. The intensities are understood to vanish outside the corresponding
+exposure intervals.
+Under the usual small-interval regularity conditions, the conditional
+intensity admits the interpretation
+P (Nik(t + ∆) −Nik(t) = 1 | Ft−) = λik(t)∆+ o(∆),
+∆↓0.
+(3)
+Thus, λik(t) describes the instantaneous rate of type-k claim occurrences conditional on the
+information available immediately before time t.
+An important distinction arises between the complete occurrence history and the claims
+observed by the insurer. We write
+Hi(t−) =
+(Tij, Kij, Cij) : Tij < t
+	
+(4)
+4
+
+
+Neural marked point processes for health claims
+Working manuscript
+for the complete occurrence history of insured i immediately before time t. At valuation
+date τ, however, the insurer observes only claims that have been reported by that date. The
+corresponding set of observations is
+Oi(τ) =
+(Tij, Kij, Cij, Dij) : Tij ∈[oi, ei], Rij ≤τ
+	.
+(5)
+We denote the indices of these reported claims by
+Jτ
+i = {j : Tij ∈[oi, ei], Rij ≤τ}.
+Consequently, the observed claim history may differ from the complete occurrence history
+because some claims incurred before valuation have not yet been reported. Moreover, for
+insured lives whose coverage began before the observation window, earlier claims may be
+unavailable. The fitted model accounts for the length of this unobserved period through an
+additional feature but does not reconstruct the missing claims.
+In our model, the conditional claim intensities depend on the preceding claim history. To
+represent histories of varying length and capture dependencies between successive claims,
+we use a causal Transformer. Its inputs are numerical representations of the recorded claim
+events, incorporating their timing, type and amount. Specifically, for each recorded claim
+(Tij, Kij, Cij), we construct the feature vector
+vij =
+
+log(Tij −Ti,j−1 + ε), Tij −aentry
+i
+, log Cij −MKij(Tij), eKij
+
+∈RK+3.
+(6)
+Here aentry
+i
+is the contract entry date, Ti0 = aentry
+i
+by convention, and ε = 1/365 year ensures
+that the logarithm is defined for events recorded on the same date. The vector ek ∈RK has a
+one in position k and zeros elsewhere (the one-hot encoding of the claim type). The function
+Mk(t) denotes the type-specific log medical-cost index, defined below; subtracting it expresses
+a historical claim amount relative to the estimated cost level at its occurrence time. Fixed
+rescalings of the continuous coordinates are applied before the following transformation.
+Each claim vector is mapped to a d-dimensional embedding through a learned affine trans-
+formation,
+zij = W evij + b,
+W ∈Rd×(K+3),
+b ∈Rd,
+(7)
+where evij denotes the rescaled feature vector. A further learned embedding z0 ∈Rd denotes
+the start of the recorded history. The same embedding parameters are used for all insureds.
+We use a Transformer encoder to turn the sequence of recorded claims into a numerical
+summary of the history available at each point in time (Vaswani et al., 2017; Zuo et al., 2020).
+The reason for doing so is that the relevance of an earlier claim may depend on the claims that
+followed it. For example, a hospital admission might be important when interpreting a later
+outpatient claim, but less important in a different sequence of events. Instead of specifying in
+advance which earlier claims matter, the Transformer learns how to combine information from
+the history when the model is trained to predict claim occurrences.
+The central operation is called self-attention. Consider the representation at position j, after
+the jth recorded claim. For each position ℓ≤j, the model first calculates a number measuring
+how strongly the information at position ℓshould contribute to the representation at j. It then
+uses these numbers to form a weighted average of information from the current and earlier
+positions. Thus, attention has two distinct steps: deciding where to draw information from,
+and combining the information obtained.
+For each claim embedding zij ∈Rd, the model constructs three vectors, referred to as the
+query, key and value:
+qij = WQzij + bQ,
+kij = WKzij + bK,
+uij = WV zij + bV .
+(8)
+5
+
+
+Neural marked point processes for health claims
+Working manuscript
+The query and key vectors, qij and kij, determine the attention weights assigned to previous
+claims, while the value vector uij contains the information combined using these weights. Their
+purpose is to determine which positions in the history should be given more weight. To assess
+the contribution of an earlier position ℓto the current position j, the model computes the
+score
+sijℓ= qT
+ijkiℓ
+√dh
+.
+(9)
+Here qT
+ijkiℓis the dot product: the sum of the products of corresponding coordinates of the
+two vectors. A larger score means that, according to the model’s current parameters, position
+ℓis more relevant when constructing the representation at j. Division by √dh controls the
+magnitude of the scores, where dh is the number of coordinates in each query and key vector.
+The important point is that the matrices WQ and WK are not chosen to measure a predefined
+similarity between claims. Their entries are trainable parameters. At the beginning of training,
+the resulting scores need not be informative. The query and key projection matrices are
+learned jointly with the remaining model parameters during training. The attention weights
+depend on these matrices and influence the conditional claim intensities produced by the
+neural network. Consequently, the parameters are adjusted to minimize a loss function based
+on the observed claim histories. In this way, the model learns which combinations of claim
+characteristics should give rise to larger or smaller scores. There are no separately observed
+“correct” attention weights: the weights are learned indirectly through the prediction task.
+For each current position j, the scores are converted into nonnegative weights by exponenti-
+ating them and dividing by their sum:
+αijℓ=
+exp
+ qT
+ijkiℓ/√dh
+
+j
+X
+r=0
+exp
+ qT
+ijkir/
+p
+dh
+
+,
+ℓ= 0, . . . , j,
+j
+X
+ℓ=0
+αijℓ= 1.
+(10)
+This normalization is called softmax. It makes the weights comparable within the history
+available at position j: a claim receives a larger share of the total weight when its score is
+high relative to the other scores. Although the weights sum to one, they are not probabilities
+of future claims or estimated causal effects.
+Once the attention weights have been determined from the query and key vectors, they are
+used to combine the value vectors. Specifically, the attention output at position j is given by
+aij =
+j
+X
+ℓ=0
+αijℓuiℓ.
+(11)
+Each value vector uiℓis a learned linear transformation of the embedding at position ℓ. The
+attention output aij is therefore a weighted sum of these transformed representations, where
+αijℓdetermines the contribution of position ℓto the output at position j. Since the value
+projection parameters WV and bV are also learned during training, the model jointly learns
+the representations being combined and the weights assigned to them.
+The restriction ℓ≤j in (10) is called causal masking: positions after j are excluded from
+the calculation at j. It ensures that a history representation cannot depend on claims recorded
+later in the sequence. The Transformer performs several such attention calculations in parallel,
+called heads. Each head has its own query, key and value parameters and can therefore learn a
+different way of weighting and combining the same history. In our implementation, we use
+four attention heads, each mapping a 64-dimensional input to a 16-dimensional output. The
+outputs of the four heads are concatenated into a 64-dimensional vector, which is then passed
+through a learned linear transformation to obtain the final attention output.
+6
+
+
+Neural marked point processes for health claims
+Working manuscript
+The attention calculation is followed by a feed-forward network that further transforms the
+representation at each position. Unlike attention, which combines information from different
+positions in the sequence, the feed-forward network processes each position separately. It
+allows the model to modify the information gathered through attention before passing it to
+the next layer.
+Both the attention calculation and the feed-forward network are combined with two additional
+operations. First, a residual connection adds the input of each transformation to its output, so
+that the updated representation retains information from before the transformation. Second,
+layer normalization rescales and recenters the coordinates of the resulting representation,
+helping to stabilize training. Together, these operations form one Transformer encoder layer.
+Our model uses two such encoder layers in succession, each with its own learned parameters.
+The first layer produces updated representations of the claim history, and the second layer
+further refines these representations using the same sequence of operations. Because causal
+masking is applied in both layers, the representation at position j can only incorporate
+information from positions 0, . . . , j.
+We denote the resulting two-layer encoder by Enccausal
+ϕ
+, where ϕ collects its trainable
+parameters. After applying a final layer normalization, the encoder outputs
+(Hi0, Hi1, . . . , Himi) = LayerNorm
+h
+Enccausal
+ϕ
+(z0, zi1, . . . , zimi)
+i
+.
+Each Hij ∈R64 is a representation of the claim history up to position j. In particular, Hi0
+is computed from the initial input z0 alone and represents the state before the first recorded
+claim.
+Two timing details are important for interpreting the conditional intensity. First, although
+Hij incorporates information from claim j, the intensity at its occurrence time Tij is evaluated
+using Hi,j−1. The claim being modeled therefore cannot contribute to its own intensity. Second,
+the encoder summarizes only the recorded claim history. For an insured who entered before
+the observation window, earlier claims may be unobserved. In that case, setting Ti0 = aentry
+i
+in
+(6) is a convention for constructing the first recorded token, and its first coordinate does not
+necessarily represent the elapsed time since the insured’s most recent claim.
+The Transformer encoder produces a representation of the recorded claim history, which
+is subsequently used to determine the conditional claim intensities. To this end, the encoder
+output is combined with time-dependent characteristics of the insured and the contract.
+Recall that Jτ
+i denotes the set of claims of insured i reported by valuation date τ. Let
+mi = |Jτ
+i | denote the number of such claims, indexed by j = 1, . . . , mi in order of occurrence
+time. We define
+ji(t) =
+mi
+X
+r=1
+1{Tir < t}
+as the number of recorded claims that occurred strictly before time t. The corresponding
+encoder output Hi,ji(t) depends only on these preceding claims. In particular, if t = Tij and
+claim occurrence times are distinct, then ji(t) = j −1. Hence, the claim occurring at t does
+not enter the representation used to calculate its own conditional intensity.
+We collect the additional information available at time t in a feature vector qi(t). This
+vector contains the insured’s attained age, contract duration, logarithmic time since the most
+recent recorded claim, sine and cosine terms describing the position within the calendar year,
+the length of the unobserved pre-sample period, and the available covariates. The sine and
+cosine terms allow the intensity to vary smoothly over the calendar year, while the time since
+the last claim provides information about the elapsed time that is not explicitly contained
+in the fixed history representation. The vector qi(t) should not be confused with the query
+vectors qij introduced in the attention mechanism.
+7
+
+
+Neural marked point processes for health claims
+Working manuscript
+The two sources of information are combined by a multilayer perceptron, denoted by gθ.
+This is a neural network that successively applies learned linear transformations and nonlinear
+functions to its input. Its parameters are estimated jointly with those of the Transformer. The
+network produces one numerical output for each claim type k. These outputs can take any
+real value and therefore cannot be used directly as intensities, which must be nonnegative.
+For this reason, we apply the softplus transformation softplus(z) = log(1 + ez), which maps
+any real number to a positive value. Suppressing for the moment the distinction between true
+and reconstructed histories, the resulting neural intensity for claim type k is
+λ0
+ik(t; θ, M) = bbal
+k
+exp{xT
+i γk}
+h
+softplus
+gθ,k(Hi,ji(t), qi(t))
+	 + 10−6i
+,
+softplus(z) = log(1 + ez).
+(12)
+The neural network gθ,k determines how the recorded claim history and the time-dependent
+characteristics jointly contribute to the intensity of claim type k. Because the transformations
+are nonlinear and their parameters are learned from the data, the model can represent
+relationships that are not specified in advance. In particular, the contribution of the recorded
+claim history need not be additive or identical across claim types.
+The remaining factors in (12) serve separate purposes. The term exp{xT
+i γk} represents a
+multiplicative effect of the covariates xi, with claim-type-specific coefficients γk. The constant
+10−6 provides a small positive numerical offset. Finally, bbal
+k
+is a positive calibration factor
+applied after model estimation. Its purpose is to ensure that the aggregate predicted number
+of claims of type k matches the corresponding observed total in the training sample. This
+adjustment is motivated by the balance property in insurance pricing, which requires aggregate
+fitted claims experience to agree with aggregate observed claims experience. As discussed
+by Wüthrich (2022) and Lindholm and Wüthrich (2026), this property is not automatically
+satisfied by flexible machine learning models and may require an additional calibration step.
+The factor bbal
+k
+restores aggregate balance without changing the relative intensities predicted
+by the fitted model. It is therefore a calibration factor rather than a parameter describing the
+dependence between successive claims.
+The model also allows for unobserved differences in claim frequency between insureds through
+type-specific multiplicative frailties,
+λik(t | Zik) = Zikλ0
+ik(t),
+Zik ∼Gamma(ak, ak),
+ak = ϕ−1
+k ,
+(13)
+where the Gamma distribution is parameterized by shape and rate, so that EZik = 1 and
+Var(Zik) = ϕk. The frailty Zik is a positive, unobserved quantity that remains constant for
+insured i over the observation period. An insured with Zik > 1 has a higher intensity of claims
+of type k than would be predicted from the observed characteristics and claim history alone,
+whereas Zik < 1 corresponds to a lower intensity.
+The frailties are assumed independent across claim types and insureds. This differs from
+the data-generating model, which additionally contains a frailty shared across claim types
+and therefore allows unobserved differences in claim frequency to affect several claim types
+simultaneously.
+The distinction between the frailty and the neural history representation is important. The
+Transformer adjusts the intensity according to the sequence of previously recorded claims,
+whereas the frailty accounts for persistent differences in claim frequency that are not explained
+by the recorded information. Both mechanisms can therefore contribute to higher claim
+frequencies among insureds who have already experienced many claims. For example, repeated
+claims may indicate a persistently higher individual risk, but they may also provide information
+about changes in risk associated with the preceding claim history. Consequently, observed
+8
+
+
+Neural marked point processes for health claims
+Working manuscript
+correlations between claim counts do not, by themselves, determine how much of the dependence
+should be attributed to unobserved heterogeneity and how much to the recorded claim history.
+The dependence of the conditional intensity on the recorded claim history allows the model to
+represent how previous claims are associated with subsequent claim occurrences. In particular,
+the occurrence of a claim changes the history representation produced by the Transformer and
+may therefore change the output of gθ,k. This change can be positive or negative and may
+differ across claim types. For example, a hospital admission may be associated with a higher
+subsequent intensity of outpatient claims, while another type of event may be associated with a
+lower intensity. An increase in intensity following a claim of the same type is commonly called
+self-excitation, whereas an increase following a claim of a different type is called cross-excitation.
+The model can represent both forms of dependence, as well as decreases in intensity, without
+imposing their existence or specifying their magnitude in advance.
+In addition to modeling claim occurrences, the model specifies a conditional distribution
+for claim amounts. In point-process terminology, the claim amount is called a mark: it is an
+additional quantity observed when an event occurs. We model the logarithm of the claim
+amount after subtracting the type-specific medical inflation adjustment Mk(t). For claim j of
+insured i, this gives
+Yij = log Cij −MKij(Tij),
+where Cij > 0 denotes the claim amount and Kij its type. The logarithmic transformation
+allows the model to describe positive claim amounts on an unrestricted numerical scale, while
+Mk(t) accounts for the cumulative effect of medical inflation on claim amounts of type k up to
+time t. Subtracting this adjustment removes the specified medical inflation component from
+the logarithmic claim amounts.
+The remaining variation is modeled using a mixture of three Gaussian distributions. Rather
+than assuming that all transformed claim amounts follow a single Gaussian distribution, the
+mixture allows the conditional density to combine components with different locations and
+dispersions. This provides additional flexibility for describing asymmetric distributions and
+observations in the tails.
+Conditional on the claim type and the information available immediately before the claim,
+the density of the transformed amount is
+pψ(y | Hi,j−1, qi(Tij), Kij = k) =
+3
+X
+r=1
+πikr φ(y; µikr, σ2
+ikr),
+3
+X
+r=1
+πikr = 1,
+(14)
+where φ(y; µ, σ2) denotes the Gaussian density with mean µ and variance σ2. The quantities
+πikr are nonnegative mixture weights, while µikr and σikr > 0 are the mean and standard
+deviation of component r. The mixture weights determine the relative contribution of each
+component to the conditional density.
+These quantities are produced by a separate multilayer perceptron with parameters ψ. The
+network uses the pre-event history representation, the time-dependent features and the claim
+type to determine the mixture distribution. Its outputs include three numerical values, called
+logits, which are transformed into nonnegative weights summing to one using the softmax
+transformation. The network also produces the component means and positive standard
+deviations, with type-specific location intercepts. Consequently, the conditional distribution
+of claim amounts can vary with the recorded claim history and the insured’s characteristics,
+rather than remaining fixed within each claim type.
+The density in (14) describes the transformed amount Y , whereas the observed quantity is
+the claim amount C. Since Y = log C −Mk(t), the corresponding density of C is obtained by
+transforming back to the original monetary scale:
+fC(c | t, k, Hi(t−), M) = 1
+c pψ
+
+log c −Mk(t) | Hi,ji(t), qi(t), k
+
+,
+c > 0.
+(15)
+9
+
+
+Neural marked point processes for health claims
+Working manuscript
+The factor 1/c arises because the derivative of log c −Mk(t) with respect to c is 1/c. It ensures
+that the resulting density integrates to one on the positive real line. For an observed claim
+amount, this factor does not depend on the neural network parameters, but it is required for
+the correct probabilistic specification of the claim amount distribution.
+4
+Reporting delays and calendar-time medical costs
+An insurer observes only claims reported by valuation. Conditional on type k and covariates
+xi, the fitted reporting delay is assumed to satisfy
+log Dij | (Kij = k, xi) ∼N(aD
+k + xT
+i βD, (sD
+k )2),
+(16)
+so for d > 0 its density and distribution function are
+fD,k(d | xi) =
+1
+dsD
+k
+√
+2π exp
+"
+−(log d −aD
+k −xT
+i βD)2
+2(sD
+k )2
+#
+,
+(17)
+FD,k(d | xi) = Φ
+ 
+log d −aD
+k −xT
+i βD
+sD
+k
+!
+,
+FD,k(d | xi) = 0 for d ≤0.
+Delays are conditionally independent across claims in the fitted specification. A delay is
+observed only if Dij ≤τ −Tij, so the observed delays form a truncated sample. The joint
+occurrence–delay likelihood below accounts for this truncation through the probability that an
+occurrence is reported by valuation. Fitting an ordinary lognormal density to observed delays
+in isolation would not be an equivalent procedure.
+Medical cost inflation is modeled separately from changes in age or contract duration. On a
+monthly grid tg = g∆, with ∆= 1/12 year, let
+Mk(tg) = mg + δkg,
+m0 = 0,
+δk0 = 0.
+(18)
+The common level mg and its local drift vg follow
+mg+1 = mg + vg∆+ σm
+√
+∆ϵg,
+vg+1 = ¯v + ρ(vg −¯v) + σvξg,
+(19)
+while type-specific deviations have the analogous dynamics
+δk,g+1 = δkg + ηkg∆+ σδ
+√
+∆ϵδ
+kg,
+ηk,g+1 = ρδηkg + σηξδ
+kg.
+(20)
+The innovations are independent standard normal variables, conditional on the hyperparameters.
+The autoregressive coefficients lie in (0, 1), and the initial drifts receive the corresponding
+stationary Gaussian distributions. Linear interpolation between the grid dates defines Mk(t) for
+arbitrary treatment times. Weakly informative priors constrain the drift and innovation scales;
+in particular the common long-run drift is centered at 3% per year in the fitted configuration.
+Fixing Mk(0) = 0 is necessary because an unrestricted level shift would be confounded
+with the type-specific severity intercepts. This normalization does not separately identify
+age, duration and calendar-time effects. Over a six-year observation window, changes in the
+estimated index may partly reflect the state-space prior. We therefore compare the fitted paths
+with the known generating paths, while interpreting the displayed posterior bands conditionally
+on this regularized model.
+10
+
+
+Neural marked point processes for health claims
+Working manuscript
+5
+Likelihood and numerical calibration
+We begin with the complete-data likelihood, conditional on the pre-observation state, medical
+inflation states and frailties. The full claim history Hfull
+i
+includes all occurrences during
+coverage, whether reported by the valuation date τ or not. In this complete-data formulation,
+latent quantities are treated as observed. Death and lapse are included as competing causes of
+coverage termination. For insured i, the complete-data log-likelihood is
+ℓfull
+i
+=
+X
+j:Tij∈[oi,ei]
+h
+log λiKij(Tij | Hi(T −
+ij )) + log fC(Cij | Tij, Kij, Hi(T −
+ij ), M)
++ log fD,Kij(Dij | xi)
+i
+−
+Z ei
+oi
+K
+X
+k=1
+λik(u | Hi(u−)) du + ℓexit
+i
+.
+(21)
+The sum gives the contributions of claim times, types, amounts and reporting delays; the
+integral is the cumulative claim intensity over the exposure period, accounting also for intervals
+without occurrences. The exit term uses the cause-specific death and lapse hazards, µd
+i and µℓ
+i:
+ℓexit
+i
+= 1{Ei = death} log µd
+i (ei) + 1{Ei = lapse} log µℓ
+i(ei) −
+Z ei
+oi
+{µd
+i (u) + µℓ
+i(u)} du.
+(22)
+The hazard term applies to the observed exit cause; the integral accounts for survival without
+exit up to ei. If coverage is still active at the observation boundary, the exit time is right-
+censored and only the integral remains. Death and lapse parameters are first estimated
+separately by maximizing the summed exit log-likelihood (22) with the same smoothness
+penalty used below. This first stage uses full-batch Adam for 400 steps and deterministic
+quadrature on a 48-point grid. The parameters are then refined jointly within (31), using the
+base learning rate without weight decay.
+To accommodate reporting delays, first suppose that, conditional on covariates and latent
+risk factors, claims of type k follow a Poisson process with history-independent intensity λP
+ik(t)
+and independently generated reporting delays. A claim occurring at t is reported by τ with
+probability FD,k(τ −t | xi). Independent retention of each occurrence with this probability
+preserves the Poisson process, a result known as Poisson thinning. Thus, reporting delays
+can be handled without explicitly enumerating the unreported claims. The reported-claim
+intensity and its integral are
+λrep,τ
+ik
+(t) = λP
+ik(t)FD,k(τ −t | xi),
+Arep,τ
+ik
+=
+Z ei
+oi
+λP
+ik(u)FD,k(τ −u | xi) du.
+(23)
+Here Arep,τ
+ik
+is the expected number of type-k claims reported by τ. Writing Jτ
+i for the set
+of such claims, the likelihood uses the observed event densities and subtracts the expected
+number of reported events:
+ℓP,τ
+i
+=
+X
+j∈Jτ
+i
+h
+log λP
+iKij(Tij) + log fD,Kij(Dij | xi) + log fC(Cij | Tij, Kij, M)
+i
+−
+K
+X
+k=1
+Arep,τ
+ik
+.
+(24)
+The exit contribution (22) is added separately. Thinning is exact conditional on the latent
+factors; integrating them out need not preserve the Poisson property. This construction is
+11
+
+
+Neural marked point processes for health claims
+Working manuscript
+standard in individual-claim reserving (Norberg, 1993; Verrall and Wüthrich, 2016; Boumezoued
+and Devineau, 2017).
+For the neural model, however, the Transformer intensity depends on previous claims.
+Unreported occurrences may thus affect later intensities, so independent thinning no longer
+yields the exact observed-data likelihood. For example, an unreported hospitalization can
+affect the intensity of subsequent outpatient claims. Exact inference would integrate over the
+unknown number, times, types, amounts and delays of unreported claims, as well as latent
+frailties and any missing pre-observation history. Since these quantities also influence later
+intensities, this integration is generally high-dimensional.
+We instead use the claim history reconstructed retrospectively from reports available at τ:
+Hτ
+i (t−) =
+(Tij, Kij, Cij) : Rij ≤τ, Tij < t
+	.
+(25)
+Claims are ordered by occurrence time. The reconstructed history excludes claims unreported
+at τ, but can include claims reported after t; hence it is neither the full occurrence history nor
+the information available in real time at t. We evaluate both the intensity and severity model
+against this same history. Define
+eλik(t) = λik
+ t | Hτ
+i (t−)
+,
+efC,ij = fC
+ Cij | Tij, Kij, Hτ
+i (T −
+ij ), M
+.
+The delay-adjusted working log-likelihood is then
+eℓi =
+X
+j∈Jτ
+i
+h
+log eλiKij(Tij) + log efC,ij + log fD,Kij(Dij | xi)
+i
+−
+Z ei
+oi
+K
+X
+k=1
+eλik(u)FD,k(τ −u | xi) du + ℓexit
+i
+.
+(26)
+This applies the Poisson delay adjustment to intensities evaluated on reconstructed histories.
+It agrees with (24) plus the exit term under the conditional Poisson model with history-
+independent claim marks. With reporting delays and history-dependent intensities, however,
+it replaces integration over unreported occurrences with a fixed retrospective history, so its
+maximizer is a working-likelihood estimator rather than an exact observed-data maximum-
+likelihood estimator.
+Type-specific gamma frailties (13) account for residual heterogeneity. Their multiplicative
+form, λik(t) = Zikλ0
+ik(t), permits analytical integration within the working likelihood. Let nik
+be the number of reported type-k claims and define the delay-adjusted baseline cumulative
+intensity
+Aik(θ, M) =
+Z ei
+oi
+λ0
+ik
+ u | Hτ
+i (u−)
+FD,k(τ −u | xi) du.
+(27)
+The frailty-dependent occurrence contribution is proportional to Znik
+ik exp(−ZikAik). Integrat-
+ing over the gamma distribution yields
+eℓocc
+i
+=
+X
+j∈Jτ
+i
+log eλ0
+iKij(Tij)
++
+K
+X
+k=1
+h
+log Γ(nik + ak) −log Γ(ak) + nik log ϕk
+−(nik + ak) log(1 + ϕkAik)
+i
+.
+(28)
+Here eλ0 is the baseline neural intensity evaluated on reconstructed histories. This marginaliza-
+tion avoids estimating a separate frailty for every insured and claim type. The marginalization
+12
+
+
+Neural marked point processes for health claims
+Working manuscript
+is analytical conditional on the reconstructed history, but does not remove any approximation
+due to unreported claims. Reporting-delay, severity and exit terms complete the calibration
+criterion.
+Because the Transformer intensity varies with time and claim history, Aik is approximated
+by Monte Carlo quadrature. For each insured in a minibatch, draw Q = 32 independent
+Uir ∼Unif[oi, ei] and set
+bAik = ei −oi
+Q
+Q
+X
+r=1
+λ0
+ik
+ Uir | Hτ
+i (U−
+ir)
+FD,k(τ −Uir | xi).
+(29)
+For fixed parameters and history, bAik is unbiased for Aik, although substituting it into the
+nonlinear expression (28) introduces log-likelihood bias. To reduce computation, a single causal
+Transformer pass per insured and minibatch step produces the embeddings for all observed
+history prefixes. A sorted search assigns each quadrature point to its prefix, so only the smaller
+intensity network must be evaluated at the integration times. Embeddings are not cached
+across optimization steps, since the Transformer weights change.
+Medical inflation is represented by latent monthly levels and drifts in S, excluding states
+fixed for identification. We approximate their joint distribution by a factorized Gaussian,
+qω(S) =
+dim S
+Y
+r=1
+N
+ Sr; m(q)
+r , (s(q)
+r )2,
+(30)
+where ω denotes the variational means and standard deviations. The factorization simplifies
+inference but cannot represent posterior dependence between inflation states. Let ϑ comprise
+the neural, reporting-delay, frailty-scale and inflation state-space parameters. We jointly
+maximize
+J (ϑ, ω) = Eqω
+" n
+X
+i=1
+eℓi(ϑ, S) + log pϑ(S)
+#
++ H(qω) + log p(ϑstate) −κPexit.
+(31)
+The expectation combines the working likelihood with the inflation state-space density; H(qω)
+is variational entropy. The remaining terms impose a prior on state-space parameters and
+penalize excessive variation in death and lapse baseline hazards, with penalty strength κ.
+We estimate the expectation with one inflation-state draw per minibatch and scale the
+minibatch likelihood to the portfolio. Historical claim tokens use the posterior-mean inflation
+index with gradients stopped, whereas the severity likelihood uses sampled states. Thus,
+estimation combines variational inference for inflation with optimization of the neural working
+likelihood.
+The reporting-delay specification differs between the numerical studies. In the MEPS
+application, reporting delays are disabled (delay=False): FD,k ≡1, the log fD,k terms
+vanish, and the reconstructed history coincides with the full observed claim history within the
+observation window. The approximation involving unreported claims is therefore unnecessary
+for MEPS, although pre-observation history may remain unobserved. In the other numerical
+study, reporting delays are enabled (delay=True), so the delay terms and thinning adjustment
+remain active. For that study, the reconstructed history can omit claims not yet reported by
+τ, and the history-dependent working-likelihood approximation described above is required.
+Numerical quadrature and variational inference introduce further approximations in the
+calibration procedure.
+6
+Simulation design
+The simulation consists of n = 10,000 synthetic health insurance contracts observed over six
+years, beginning in January 2021, with random seed 1. Of these contracts, 45% are already in
+13
+
+
+Neural marked point processes for health claims
+Working manuscript
+force at the beginning of the observation period, while the remaining 55% enter during the
+six-year period. Approximately 15% of entrants are children, and the remaining entry ages
+range from 18 to 80 years. The simulated portfolio contains three tariff classes, with tariff
+selection depending on age. The tariff class is used in generating the data but is not supplied
+to the fitted neural model. We distinguish four types of claims: inpatient, outpatient, dental
+and pharmacy.
+The data are generated from a model specified independently of the neural network. This
+allows us to evaluate how well the fitted model reproduces features of claim histories without
+being given the mechanism that produced them. The generating model incorporates age-
+and duration-dependent claim frequencies, unobserved differences in individual risk, and
+dependence between successive claims. Claim amounts, reporting delays, medical inflation,
+mortality and lapse are also simulated.
+Claims are generated using type-specific intensities that combine a baseline frequency with
+an additional contribution from previous claims.
+The baseline depends on the insured’s
+age, policy duration and tariff class, as well as calendar time and unobserved individual
+risk factors. In particular, insured i has a common multiplicative frailty Zi0 and a separate
+frailty Zik for each claim type k. All frailties have gamma distributions with mean one and
+are mutually independent. The common frailty has variance 0.3 and affects the baseline
+frequencies of all four claim types. The type-specific frailties have variances 0.8, 0.25, 0.5 and
+0.25 for inpatient, outpatient, dental and pharmacy claims, respectively. They allow additional
+persistent differences between insureds within each claim type.
+Conditional on these frailties, the generating intensity for claims of type k is
+λ∗
+ik(t) = λ0
+kAk{ai(t)}Sk{di(t)}R(tariffi)e0.01tZi0Zik
++
+K
+X
+j=1
+αjkβj
+X
+s∈Tij
+s<t
+e−βj(t−s),
+(32)
+where ai(t) denotes attained age, di(t) is policy duration, t is calendar time measured in years
+from the simulation origin, and Tij contains the previous occurrence times of claims of type j
+for insured i.
+The first term in (32) describes the baseline claim frequency. The reference rates λ0
+k are
+0.10, 2.0, 0.8 and 2.0 claims per year for inpatient, outpatient, dental and pharmacy claims,
+respectively. These rates refer approximately to an insured aged 40 in the middle tariff class,
+after the initial selection period. Age dependence is introduced through
+Ak(a) =
+n
+uke−a/4 + esk(min(a,95)−40)o
+e−ck max(a−65,0).
+The first component allows for elevated frequencies in early childhood, while the second
+describes an increase with age. The final factor allows frequencies to decline after age 65,
+particularly for dental claims. The parameters governing these effects differ across claim types.
+The duration-dependent factor is
+Sk(d) = 1 + σke−d/ℓk.
+It represents an initial selection effect that gradually disappears as policy duration increases.
+At entry, inpatient and outpatient frequencies are reduced by 35% and 15%, respectively, while
+dental frequency is increased by 50%, representing an initial catch-up effect. These differences
+fade over approximately one year. The tariff factor R takes the values 0.85, 1 and 1.15, and the
+factor e0.01t introduces an annual increase of approximately 1% in baseline claim frequencies.
+The frailties multiply this baseline component, but do not directly multiply the contribution
+from previous claims.
+14
+
+
+Neural marked point processes for health claims
+Working manuscript
+The factor R(tariffi) accounts for differences between three artificial tariff classes assigned
+at policy entry, with assignment probabilities depending on entry age. The classes multiply
+baseline claim frequencies by 0.85, 1 and 1.15, respectively. They also affect claim amounts,
+with factors of 0.90, 1 and 1.16, and lapse hazards, with factors of 1.2, 1 and 0.8. These classes
+do not represent specific insurance products but introduce systematic differences in claim
+experience and policyholder behavior. Although tariff membership is recorded in the simulated
+data, it is deliberately excluded from the fitted model, so that the associated differences must
+be accounted for indirectly through the available covariates and claim histories.
+The second term in (32) introduces dependence between successive claims. Each previous
+claim of type j adds a positive contribution to the subsequent intensity of type k, which decreases
+exponentially with the time elapsed since that claim. The coefficient αjk determines the total
+contribution of one type-j event to the type-k intensity when integrated over subsequent time,
+while βj determines how quickly that contribution decays. The decay rate is 12 per year for
+most claim types, corresponding to a mean decay time of approximately one month, and 8 per
+year for dental claims.
+For example, an inpatient claim contributes an integrated intensity increment of 1.0 for
+outpatient claims, 1.0 for pharmacy claims and 0.15 for subsequent inpatient claims. An
+outpatient claim contributes 0.15 to the integrated outpatient intensity and 0.3 to the pharmacy
+intensity. Dental and pharmacy claims contribute 0.4 and 0.1, respectively, to their own type.
+These increments describe the direct contribution of an individual event, before accounting
+for further claims generated through the same mechanism. The generating intensity uses all
+previous claim occurrences, including claims before the observation period and claims that
+have occurred but have not yet been reported. The fitted neural model does not observe these
+claims when constructing its history representations. Moreover, the generating coefficients and
+frailties are not supplied during estimation.
+Claims are simulated in weekly steps. Within each week, the number of claims of each type
+is drawn from a Poisson distribution using the intensity evaluated at the midpoint of the week.
+Claims occurring during a week begin contributing to subsequent intensities from the following
+week onward.
+Claim amounts are generated from a severity model that combines an age- and tariff-
+dependent lognormal distribution with medical inflation and occasional large-claim adjustments.
+At age 40, the reference median claim amounts are approximately 3,500, 90, 180 and 40 for
+inpatient, outpatient, dental and pharmacy claims, respectively, in the monetary units of
+the simulation. For inpatient and pharmacy claims, occasional multiplicative Pareto factors
+generate particularly large amounts. A small dependence on the common frailty also introduces
+an association between claim frequency and severity: insureds with higher underlying claim
+frequencies may tend to have different claim amounts. Medical inflation is represented by a
+stochastic cost index with a trend centered near 3% annually and type-specific deviations.
+Consequently, the distribution of nominal claim amounts can change over calendar time even
+when the remaining severity characteristics are unchanged.
+Each claim is also assigned a reporting delay, generated from a type-specific lognormal
+distribution.
+The median delays are approximately 40, 20, 30 and 7 days for inpatient,
+outpatient, dental and pharmacy claims, respectively. These delays determine whether a claim
+that has already occurred is visible in the data at the valuation date. Insurance coverage may
+end through death or lapse. Mortality follows a Gompertz–Makeham-type hazard, while the
+lapse hazard depends on attained age and policy duration. Together with contract entry and
+the administrative observation boundary, these exit events determine the exposure intervals
+over which claims can occur.
+Although the simulator records the complete generated histories, the fitted model uses
+only claims that occur during the insured’s exposure interval and have been reported by the
+15
+
+
+Neural marked point processes for health claims
+Working manuscript
+Table 1: Reported claims in the six-year synthetic portfolio. Frequencies are per insured-year; monetary
+quantities are in the simulation’s units.
+Claim type
+Claims
+Frequency
+Mean
+Median
+99% quantile
+CV
+Delay (days)
+Inpatient
+6,118
+0.163
+7,424
+4,653
+47,284
+1.33
+40
+Outpatient
+99,728
+2.649
+151
+108
+718
+0.98
+20
+Dental
+45,974
+1.221
+307
+202
+1,689
+1.13
+30
+Pharmacy
+164,800
+4.378
+97
+57
+627
+1.37
+7
+The sample comprises 10,000 contracts and 37,645 insured-years. An additional 3,791 incurred claims are
+unreported at valuation. “Delay” denotes the median observed delay.
+Figure 1: Reported calibration data: (a) exposure by age, (b) observed claim frequency per insured-
+year, (c) empirical amount distributions, and (d) reporting delays. Line styles identify the four claim
+types.
+valuation date τ. Claims incurred during exposure but reported after τ are therefore absent
+from the calibration data. For contracts already in force at the beginning of the observation
+period, earlier claims are also unavailable to the fitted model. These restrictions reproduce two
+important features of insurance data: recent claims may remain unreported, and the recorded
+history of an insured may begin after the actual start of coverage. Both affect the information
+available for reconstructing dependence between successive claims.
+Table 1 and Figure 1 summarize the resulting reported sample. It contains 316,620 claims
+over 37,645 insured-years. A further 3,791 claims were incurred during the exposure periods
+but had not been reported by valuation. The observed claim frequencies exceed the reference
+rates λ0
+k because the portfolio includes insureds with different ages and risk characteristics,
+an upward calendar trend, and additional claims generated through the history-dependent
+component.
+The simulation allows us to examine how the proposed model performs when claim histories
+16
+
+
+Neural marked point processes for health claims
+Working manuscript
+exhibit both short-term dependence and persistent unobserved heterogeneity, while reporting
+delays and incomplete pre-observation histories restrict the information available for calibration.
+Since the experiment uses one simulated portfolio and one random seed, the reported results
+describe performance for this particular realization rather than variation across independently
+generated portfolios.
+The parameters of the data-generating model are illustrative and were not estimated or
+calibrated using an observed insurance portfolio. In particular, they were not obtained from
+an insurance company, healthcare provider or any other external data provider. They were
+chosen to produce claim frequencies, amounts and reporting patterns of plausible orders of
+magnitude for a European health insurance portfolio, while ensuring that the features of
+interest are sufficiently pronounced to be examined in the simulation. These include persistent
+differences in individual risk, dependence between successive claims, selection effects after
+policy entry, calendar-time trends, dependence between claim frequency and severity, and
+reporting delays. The experiment therefore provides a controlled setting for assessing whether
+the proposed model can recover and predict features of a known data-generating process. It
+does not establish that the generating mechanism, or the numerical values of its parameters,
+accurately describe any particular real-world health insurance portfolio.
+7
+Calibration results
+For the main comparison, new entrants at the end of the observation window are simulated
+for their first four policy years under the fitted model and under the generating model. The
+two sets of simulations use the same entrant population and compare claims before contract
+terms, at the medical cost level prevailing at the data end. The fitted curves are based on
+30 simulation paths with 12 lives per entry age. The uncertainty bands shown in the plots
+describe simulation variation. In this section, “true” refers to the separate generating model,
+not to observed claims from a real insurer.
+Figure 2 compares claim frequencies by attained age. The neural model reproduces the
+main age-related patterns across the four claim types, including the substantial increase in
+inpatient and pharmacy claim frequencies at older ages. Differences are more apparent at the
+extremes of the age distribution, particularly for pharmacy claims, where the fitted frequencies
+underestimate those of the generating model at the highest ages. Overall, the comparison
+suggests that the fitted model captures much of the variation in claim frequencies across age
+groups.
+Figure 3 compares the duration-dependent claim frequencies under the generating and fitted
+models. For each policy year, claim frequencies are expressed relative to the corresponding
+age-standardized mean. The fitted curves broadly recover the initial selection pattern: lower
+inpatient and outpatient frequency immediately after entry and a temporary elevation of
+dental claims. Discrepancies remain in the first year and near the end of the four-year period.
+Recovering these profiles matters because the neural intensity uses both contract duration and
+event history; a model that captures clustering but misses the duration effect can still give
+incorrect predictions.
+The severity comparison in Figure 4 considers both conditional means by attained age and
+marginal quantile–quantile plots. Mean claim amounts generally increase with age, and the
+fitted curves follow their principal trends. The quantile comparisons are also close across
+much of the displayed range, including much of the upper tail on the logarithmic scales. This
+is evidence that the conditional lognormal mixture is flexible enough to approximate the
+generated amount distributions, which include occasional heavy-tail multipliers. There are still
+visible deviations in age-specific mean severities, particularly for dental and inpatient claims,
+and the QQ plots should not be read as a guarantee of accurate extrapolation beyond observed
+17
+
+
+Neural marked point processes for health claims
+Working manuscript
+Figure 2: Claim frequencies of new entrants, by attained age, over policy years 1–4. Black: generating
+model; blue: fitted neural model. Shading reflects Monte Carlo variation in the fitted simulation.
+Figure 3: Age-standardized frequency by policy year relative to the age-standardized average. Black:
+generating model; blue: fitted model.
+18
+
+
+Neural marked point processes for health claims
+Working manuscript
+Figure 4: Severity calibration. Upper panels: mean claim amounts by age under the generating (black)
+and fitted (blue) models. Lower panels: fitted versus generating quantiles on logarithmic axes; the
+diagonal is exact agreement.
+Figure 5: Dependence of annual claim counts in new entrants. (a) Variance-to-mean ratios (one is the
+Poisson benchmark), (b) year-to-year count correlations, and (c) the annual total-count distribution.
+Black: generating model; blue: fitted model.
+tail quantiles.
+History dependence is not assessed by the marginal mean alone. Figure 5 compares the
+variance-to-mean ratio of annual claim counts, the within-insured correlation of counts in
+successive years and the tail of the annual count distribution. The fitted model captures
+overdispersion and positive persistence in all four categories to a considerable extent. Yet the
+pharmacy variance-to-mean ratio is substantially below the generating value, and the fitted
+upper tail of total annual counts is too light. This is important evidence against an unqualified
+claim of recovery of the joint claim process. Both the generator and the fitted model contain
+frailty as well as history dependence; these summaries cannot determine whether the neural
+intensity learned the true excitation kernels.
+Figure 6 compares the fitted reporting-delay, mortality and lapse models with their coun-
+terparts in the data-generating process. The estimated reporting-delay distributions closely
+reproduce the true distributions across all four claim types. Similarly, the fitted mortality
+hazard captures the age-dependent increase in mortality, although some deviations become
+apparent at advanced ages. The lapse model also reproduces the pronounced decline in lapse
+rates during the first years of the contract, with only minor differences at longer durations.
+19
+
+
+Neural marked point processes for health claims
+Working manuscript
+Figure 6: Calibration of the reporting-delay and competing-risk models in the simulation study. (a)
+True and fitted reporting-delay distributions by claim type. (b) True and fitted mortality hazards as
+functions of attained age. (c) True and fitted lapse rates by policy duration for an insured aged 40.
+Figure 7: Medical cost indices relative to their initial level. Black: generating path; blue: fitted
+posterior median; shading: nominal 95% variational posterior band.
+Figure 7 compares the fitted medical cost indices with the trajectories used to generate the
+data. The model captures the general upward trend over the six-year period, although the
+agreement varies across claim types. The outpatient index follows the generating trajectory
+relatively closely, while the fitted pharmacy index tends to underestimate the increase in
+medical costs. For inpatient claims, the fitted index exhibits more pronounced fluctuations,
+whereas the dental index generally increases more rapidly than the generating trajectory. The
+shaded bands represent 95% intervals obtained from the fitted variational distribution of the
+inflation states. These intervals describe uncertainty within the assumed state-space model and
+should not be interpreted as having established 95% frequentist coverage. Given the relatively
+short observation period and the potential overlap between calendar-time effects, attained age
+and policy duration, the results suggest that the model captures the broad development of
+medical costs more reliably than their precise type-specific trajectories.
+Overall, the simulation results indicate that the proposed model captures several important
+features of the underlying data-generating process. The model reproduces the main patterns in
+claim frequencies and severities, while the agreement is less precise for some claim types and for
+the development of medical costs over time. The results also illustrate how a common modeling
+framework can accommodate differences in claim frequency, claim amounts, reporting delays
+and dependence between successive claims. Having examined the model under controlled
+conditions, we now turn to an application using real insurance data.
+8
+Application to MEPS-based medical-event data
+The simulation study allows us to compare the fitted model with a known data-generating
+process.
+We now examine its performance on medical-event histories from the Medical
+Expenditure Panel Survey (MEPS). We use Panel 24, covering 2019–2022, and distinguish
+20
+
+
+Neural marked point processes for health claims
+Working manuscript
+Figure 8: Composition of the MEPS analysis sample. Left: age at the start of observation. Right:
+event frequencies per person-year and shares of total expenditure by type.
+inpatient stays, emergency visits, ambulatory care, dental visits and prescribed medicines.
+The processed sample contains 5,447 individuals, with 21,001.5 person-years and 436,542
+recorded events. Expenditure includes payments from all recorded payers. Because MEPS
+is a household survey rather than a portfolio of adjudicated insurance claims, it does not
+provide verified insurer receipt dates. We consequently omit the reporting-delay component
+in this application, setting FD,k ≡1, and fix the observation boundary at January 1, 2023.
+Individuals leaving the survey population are censored; such departures are not interpreted
+as insurance lapse. We do not use survey weights, so the results refer to the analysis sample
+rather than population-weighted estimates for the United States. Prescription records do not
+contain the dates of individual dispensings. Their dates are assigned uniformly within the
+recorded calendar year, which preserves their annual utilization totals but does not provide
+evidence about their ordering within the year.
+The population and composition of medical expenditure are shown in Figure 8.
+The
+sample covers children, working-age adults and older individuals. Prescriptions are the most
+frequent events, at approximately 12 per person-year, followed by ambulatory care at 7.73.
+Inpatient stays and emergency visits are much less frequent, at 0.0956 and 0.20 per person-year,
+respectively. The distribution of expenditure is quite different: ambulatory care accounts for
+41% of the total and prescriptions for 29%, while inpatient stays account for 21% despite their
+low frequency. These differences make it important to evaluate both event counts and amounts,
+rather than relying on aggregate expenditure alone.
+For this application, we train the neural model for 100 epochs using a three-component
+mixture for conditional severity and independent type-specific gamma frailties. Optimization
+uses AdamW and a one-cycle learning-rate schedule.
+Figure 9 compares observed event
+frequencies by attained age with those implied by the fitted model. The model closely follows
+the increase in ambulatory visits and prescriptions with age and also reproduces the higher
+rates of inpatient and emergency events among older individuals. The largest discrepancies
+occur for dental care, particularly among children and younger adults, and for inpatient events
+at the oldest ages. The fit is nonetheless good across much of the age range.
+The monthly comparison in Figure 10 leads to a similar conclusion. The fitted series follow
+the main changes in utilization over 2019-2022, including the pronounced decline in several
+services during 2020. Agreement is especially close for the larger ambulatory and prescription
+series, although the model does not reproduce every monthly fluctuation in the less frequent
+event types. This comparison shows that the fitted intensities capture the main patterns across
+calendar time when evaluated using the recorded histories.
+The preceding comparisons indicate that the fitted model reproduces the main age-related
+and calendar-time patterns in observed event frequencies when evaluated along the recorded
+21
+
+
+Neural marked point processes for health claims
+Working manuscript
+Figure 9: Observed event frequency per person-year (points) and fitted rates (lines) by attained-age
+band. Scales differ between event types.
+Figure 10: Observed monthly event counts (points) and fitted counts (lines), separately by event type
+and for all events combined, 2019–2022.
+22
+
+
+Neural marked point processes for health claims
+Working manuscript
+Figure 11: Observed and fitted conditional event-amount distributions. Histograms and dashed
+curves describe the observations; solid curves show the fitted mixture densities. The horizontal axis is
+logarithmic.
+Table 2: Conditional severity in the 2022 holdout. Relative deviations are simulated divided by
+observed, minus one. The simulated distribution is evaluated using the history available before each
+observed event.
+Type
+Events
+Mean deviation
+Median deviation
+99th quantile deviation
+Inpatient
+445
++56.6%
++24.1%
++157.8%
+Emergency
+947
++5.5%
+-8.4%
++9.8%
+Ambulatory
+39,351
++1.3%
+-3.2%
++4.7%
+Dental
+4,220
++6.3%
++1.8%
++3.2%
+Prescriptions
+60,881
++0.7%
++3.5%
++1.7%
+claim histories. We now turn to the second component of the model, the conditional distribution
+of event expenditures. Figure 11 compares the observed expenditure distributions with those
+obtained from the fitted three-component lognormal mixtures. The model captures the main
+features of the distributions across all five event types, including the skewness and bimodality
+observed for dental services and prescriptions. Additional in-sample quantile and probability-
+integral-transform diagnostics are provided in Appendix A. The predictive performance of the
+severity model is subsequently assessed using the 2022 holdout sample, which was not used to
+estimate the validation model.
+In the holdout, the model reproduces the distributions of ambulatory, dental and prescription
+amounts particularly well. Table 2 shows that their mean amounts differ from the observed
+means by 1.3%, 6.3% and 0.7%, respectively, while the corresponding 99th-percentile deviations
+are 4.7%, 3.2% and 1.7%. Emergency severity is also reasonably close. Inpatient severity is less
+satisfactory: its simulated mean exceeds the observed mean by 56.6% and its 99th percentile by
+157.8%. The median is also 24.1% too high. This discrepancy is important because relatively
+few inpatient events account for a substantial share of expenditure. Figure 12 confirms that the
+main departures from the observed severity quantiles occur for the largest inpatient amounts.
+We assess forecasts for 2022 by fitting the validation model on 2019-2021 and simulating
+the following year for the individuals in the test population. For the common set of 5,147
+23
+
+
+Neural marked point processes for health claims
+Working manuscript
+Figure 12: Simulated versus observed claim-amount quantiles for events in the 2022 holdout, by type.
+The dashed line denotes equality.
+Figure 13: Total events in the 2022 holdout by age group. The line shows the simulated median,
+shading shows central 50%, 80% and 95% ranges, and points show observed counts.
+individuals, the observed total is 105,546 events, compared with a mean of 102,310 across the
+simulated paths. The corresponding actual-to-predicted ratio is 1.032, close to the ratio of
+1.031 from the annual benchmark on the same population. Figure 13 provides a more detailed
+comparison by age. The simulated counts follow the observed distribution closely through most
+age groups, including the marked increase in utilization from middle to older ages. The largest
+visible discrepancy occurs in the oldest group, where the model overpredicts the number of
+events. Thus, the modest difference in annual totals is accompanied by a broadly accurate age
+pattern, although the agreement is not uniform across the population.
+The relationship between the number of events and their average expenditure is examined in
+24
+
+
+Neural marked point processes for health claims
+Working manuscript
+Figure 14: Mean event amount by annual event-count category and age group. Solid points and
+vertical bars show the observed mean and its displayed 95% confidence interval; dashed lines show
+means from the model simulations. Count categories refer to the number of events of all types in a
+person-year.
+Figure 14. Individuals are separated into four age groups and into categories according to the
+number of events in a person-year, with the model-simulated mean claim amount compared
+with the observed mean and its displayed 95% confidence interval. Across the age groups,
+average amounts tend to be lower in person-years with more events, although the pattern
+is not identical at every age. The model captures much of this decline, particularly among
+children and individuals aged 45–64. For ages 18–44, however, simulated mean amounts are
+generally below the observed values once annual counts exceed a few events; among those aged
+45–64, the discrepancy is most apparent at higher counts. The oldest age group shows broadly
+similar means in the intermediate count categories, but the comparison is less precise where
+relatively few observations are available. This relationship is particularly relevant because
+conventional actuarial models often treat claim frequency and severity as independent. In
+contrast, the proposed model allows both claim occurrence and claim amounts to depend on
+the recorded event history, providing a mechanism for capturing this dependence.
+The monthly expenditure forecasts in Figure 15 are generally of the same order as the
+observed totals, with appreciable variation among simulated paths. This agreement at the
+portfolio level does not remove the substantial error in the upper tail of inpatient severity.
+In particular, predictions of total expenditure can be reasonable even when one costly event
+category is less accurately modeled, since the more frequent categories contribute much of the
+overall expenditure.
+Finally, we compare the neural model with two annual generalized linear models. GLM-0
+uses demographic and calendar-year characteristics, while GLM-H also includes summaries of
+utilization in the preceding year. The comparison uses the same 2022 holdout population. As
+Table 3 shows, the neural model achieves the lowest pooled Poisson count deviance, at 8.24
+25
+
+
+Neural marked point processes for health claims
+Working manuscript
+Figure 15: Monthly aggregate expenditure in the 2022 holdout. The solid line shows the simulated
+median, shaded areas central 50%, 80% and 95% ranges, and points the observed amounts.
+Table 3: Annual 2022 holdout benchmark. Count deviance is mean Poisson deviance (lower is better);
+higher Gini values and top-decile shares indicate stronger ranking. A/E is observed divided by predicted
+counts or expenditure.
+Model
+Count deviance
+Count Gini
+Cost Gini
+Top 10%
+Count A/E
+Cost A/E
+GLM-0
+24.77
+0.535
+0.432
+17.6%
+0.930
+0.350
+GLM-H
+10.66
+0.874
+0.678
+34.2%
+1.126
+0.113
+Neural
+8.24
+0.892
+0.752
+40.3%
+1.031
+0.962
+Figure 16: Expenditure ranking (left) and observed-to-predicted expenditure by decile of predicted
+cost (right) for the annual 2022 holdout.
+compared with 10.66 for GLM-H and 24.77 for GLM-0. It also has the highest expenditure-
+ranking Gini, at 0.752 compared with 0.678 and 0.432, and its highest-ranked decile contains
+40.3% of observed expenditure. This is a material improvement in the overall ranking of
+expenditure risk, including relative to a GLM that already uses past utilization.
+Ranking and calibration are different properties. The neural model’s pooled actual-to-
+predicted expenditure ratio is 0.962, whereas the corresponding ratios for GLM-0 and GLM-H
+are 0.350 and 0.113. Thus the GLMs rank individuals less well and their reported monetary
+predictions are also much higher than the observed expenditure.
+The MEPS results give a clear picture of both the strengths and the remaining limitations
+of the approach. The fitted model describes age-specific utilization, calendar-time frequencies
+and most conditional expenditure distributions well. The frequency–severity comparison also
+shows that it captures much of the decrease in average claim amounts as annual utilization
+increases, although the fit varies by age. It ranks future expenditure risk more effectively than
+the two GLM benchmarks. At the same time inpatient severity is overestimated, especially for
+26
+
+
+Neural marked point processes for health claims
+Working manuscript
+large amounts.
+9
+Discussion and conclusion
+This paper develops a neural marked point-process framework for modeling individual health
+insurance claims. By combining a Transformer representation of previous claim histories with
+type-specific conditional intensities and a flexible distribution for claim amounts, the model
+allows both the frequency and severity of claims to depend on the sequence of earlier events.
+Individual heterogeneity is incorporated through gamma frailties, while medical inflation and
+reporting delays are accounted for within the calibration framework. The resulting approach
+provides an alternative to models based on aggregate claim counts and amounts, particularly
+when the timing and ordering of individual events contain information about subsequent claim
+experience.
+We evaluate the approach using a controlled simulation and an empirical application to
+medical-event histories from the Medical Expenditure Panel Survey. The simulation shows that
+the model captures several important features of a data-generating process that differs from
+the fitted neural specification, including age-related differences in claim frequency, variation in
+claim amounts and dependence between successive events. The empirical application provides
+further evidence of its predictive capabilities. The model reproduces the main patterns in
+healthcare utilization and expenditure and achieves lower pooled count deviance and better
+expenditure ranking than the two generalized linear models considered, including a specification
+that incorporates historical utilization.
+An important finding of the empirical analysis is that the model captures not only differences
+in average claim frequencies and expenditures, but also several features of individual healthcare
+utilization. The results illustrate the potential of combining flexible history representations with
+models for claim frequency and severity. At the same time, the comparison between fitted and
+simulated event histories provides insights into the role of persistent individual heterogeneity
+and its interaction with previous claims. This highlights the value of examining the evolution
+of individual claim histories alongside conventional measures of predictive accuracy.
+The proposed framework also offers several directions for further research. More flexible
+representations of individual heterogeneity could improve the description of long-term utilization
+patterns, while comparisons with alternative neural and statistical models would provide
+further insight into the benefits of explicitly incorporating claim histories. Applications to
+real insurance data with detailed occurrence and reporting information would be particularly
+valuable, allowing the approach to be examined in a setting that more closely reflects practical
+insurance operations. Such applications could also extend the empirical evaluation to reporting
+delays and claims reserving.
+Overall, the findings support the use of neural marked point processes as a flexible approach
+to modeling individual medical-event histories. Their main advantage lies in the ability to
+incorporate the information contained in previous events into predictions of subsequent claim
+occurrences and amounts, while retaining a probabilistic description of the underlying processes.
+Acknowledgements
+The authors would like to thank M. Coriandre for the invaluable discussions and for providing
+the inspiration for this research.
+The authors acknowledge the Agency for Healthcare Research and Quality (AHRQ) for
+making the Medical Expenditure Panel Survey (MEPS) public-use data available. The analyses
+and conclusions presented in this paper are those of the authors and do not necessarily reflect
+27
+
+
+Neural marked point processes for health claims
+Working manuscript
+the views of AHRQ or the U.S. Department of Health and Human Services.
+Declaration of competing interests
+The authors declare that they have no known financial or non-financial competing interests
+that could have influenced the research reported in this paper.
+Declaration of generative AI use
+During the preparation of this manuscript, the authors used ChatGPT (OpenAI, GPT-6) to
+refine the text and formulas, and support the preparation of figures. Claude (Anthropic) was
+also used to assist with Python coding for the numerical experiments. The authors reviewed
+and adapted the AI-assisted text and mathematical expressions and take full responsibility for
+the final manuscript, including its mathematical results, computational methods, numerical
+findings, and references.
+Funding
+This research was funded within the Post-Doc Track program of the Austrian Academy of
+Sciences.
+A
+Additional MEPS calibration diagnostics
+Figure 17 gives the within-sample severity quantile comparison and Figure 18 the probability-
+integral-transform histograms for recorded event amounts. These checks complement the
+held-out QQ plot in Figure 12. Small departures from uniformity are visible, but the PIT
+diagrams are based on fitted observations and are not an independent test of forecasting
+performance. The full supplied age-by-type, severity, holdout and benchmark tables are
+preserved as supplemental source files.
+28
+
+
+Neural marked point processes for health claims
+Working manuscript
+Figure 17: In-sample severity QQ plots, processed MEPS events. The diagonal indicates quantile
+agreement on the displayed logarithmic scales.
+Figure 18: In-sample probability-integral-transform histograms for event amounts, by service type.
+Dashed lines denote the uniform-reference bin counts; these plots are descriptive in-sample checks.
+29
+
+
+Neural marked point processes for health claims
+Working manuscript
+References
+Agency for Healthcare Research and Quality (n.d.).
+Medical Expenditure Panel Survey:
+Download Data Files.
+https://meps.ahrq.gov/mepsweb/data_stats/download_data_
+files.jsp.
+Agency for Healthcare Research and Quality (n.d.).
+Medical Expenditure Panel Survey:
+Household Component Data File Types. https://meps.ahrq.gov/data_stats/more_info_
+download_data_files.jsp.
+Agency for Healthcare Research and Quality (2021). Medical Expenditure Panel Survey: Out-
+patient Visits File, HC-229F. https://meps.ahrq.gov/mepsweb/data_stats/download_
+data_files_detail.jsp?cboPufNumber=HC-229F.
+Boumezoued, A. and Devineau, L. (2017). Individual claims reserving: a survey. HAL Working
+Paper hal-01643929. https://hal.science/hal-01643929.
+Drewe-Boss, P., Enders, D., Walker, J., and Ohler, U. (2022). Deep learning for prediction of
+population health costs. BMC Medical Informatics and Decision Making, 22, 32. https:
+//doi.org/10.1186/s12911-021-01743-z.
+Enguehard, J., Busbridge, D., Bozson, A., Woodcock, C., and Hammerla, N. (2020). Neural tem-
+poral point processes for modelling electronic health records. Proceedings of Machine Learning
+for Health (PMLR), 136, 85–113. https://proceedings.mlr.press/v136/enguehard20a.
+html.
+Faujour, C., Bouee, S., Emery, C., and Jannot, A.-S. (2026). Evaluating the role of order and
+time information for classifying sequences of healthcare events derived from claims data.
+Studies in Health Technology and Informatics, 336, 879–883. https://doi.org/10.3233/
+SHTI260305.
+Hawkes, A. G. (1971). Spectra of some self-exciting and mutually exciting point processes.
+Biometrika, 58(1), 83–90.
+Lindholm, M. and Wüthrich, M. V. (2026).
+The balance property in insurance pricing.
+Scandinavian Actuarial Journal, 2026(5), 506–543. https://doi.org/10.1080/03461238.
+2025.2552909.
+Mei, H. and Eisner, J. (2017).
+The neural Hawkes process: A neurally self-modulating
+multivariate point process. Advances in Neural Information Processing Systems, 30.
+Mews, S., Surmann, B., Hasemann, L., and Elkenkamp, S. (2023). Markov-modulated marked
+Poisson processes for modeling disease dynamics based on medical claims data. Statistics in
+Medicine, 42(21), 3804–3815. https://doi.org/10.1002/sim.9832.
+Morid, M. A. and Sheng, O. R. L. (2025). Healthcare cost prediction for heterogeneous patient
+profiles using deep learning models with administrative claims data. Information Systems
+Research, 36(4), 1968–1992. https://doi.org/10.1287/isre.2021.0643.
+Morid, M. A., Kawamoto, K., Ault, T., Dorius, J., and Abdelrahman, S. (2018). Supervised
+learning methods for predicting healthcare costs: systematic literature review and empirical
+evaluation. AMIA Annual Symposium Proceedings, 2017, 1312–1321. https://pmc.ncbi.
+nlm.nih.gov/articles/PMC5977561/.
+30
+
+
+Neural marked point processes for health claims
+Working manuscript
+Morid, M. A., Sheng, O. R. L., Kawamoto, K., Ault, T., Dorius, J., and Abdelrahman, S.
+(2019). Healthcare cost prediction: leveraging fine-grain temporal patterns. Journal of
+Biomedical Informatics, 91, 103113. https://doi.org/10.1016/j.jbi.2019.103113.
+Morid, M. A., Sheng, O. R. L., Kawamoto, K., and Abdelrahman, S. (2020). Learning hidden
+patterns from patient multivariate time series data using convolutional neural networks: a
+case study of healthcare cost prediction. Journal of Biomedical Informatics, 111, 103565.
+https://doi.org/10.1016/j.jbi.2020.103565.
+Norberg, R. (1993). Prediction of outstanding liabilities in non-life insurance. ASTIN Bulletin,
+23(1), 95–115.
+Rasmussen, J. G. (2018). Lecture notes: Temporal point processes and the conditional intensity
+function. arXiv:1806.00221.
+Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A. N., Kaiser, L., and
+Polosukhin, I. (2017). Attention Is All You Need. Advances in Neural Information Processing
+Systems, 30, 5998–6008.
+Verrall, R. J. and Wüthrich, M. V. (2016). Understanding reporting delay in general insurance.
+Risks, 4(3), 25.
+Vimont, A., Leleu, H., and Durand-Zaleski, I. (2022). Machine learning versus regression
+modelling in predicting individual healthcare costs from a representative sample of the
+nationwide claims database in France. The European Journal of Health Economics, 23(2),
+211–223. https://doi.org/10.1007/s10198-021-01363-4.
+Wüthrich, M. V. (2022). The balance property in neural network modelling. Statistical Theory
+and Related Fields, 6(1), 1–9. https://doi.org/10.1080/24754269.2021.1877960.
+Yoshimoto, H., Mitsutake, N., and Goda, K. (2024). Predicting medical event occurrence
+using medical insurance claims big data. Studies in Health Technology and Informatics, 310,
+654–658. https://doi.org/10.3233/SHTI231046.
+Zuo, S., Jiang, H., Li, Z., Zhao, T. and Zha, H. (2020). Transformer Hawkes process. Proceedings
+of the 37th International Conference on Machine Learning, PMLR 119, 11692–11702.
+31
