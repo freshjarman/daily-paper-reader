@@ -1,0 +1,3359 @@
+Title: Competing Event World Models: Autoregressive Generation Under Interventions on When and What to Do
+
+URL Source: https://arxiv.org/pdf/2612.04199v1
+
+Published Time: Thu, 03 Dec 2026 03:57:44 GMT
+
+Number of Pages: 38
+
+Markdown Content:
+# Competing Event World Models: Autoregressive Generation Under Interventions on When and What to Do 
+
+Yoav Wald ∗
+
+Technion 
+
+Xiang Gao 
+
+NYU 
+
+Sumit Chopra 
+
+NYU 
+
+Juho Lee 
+
+KAIST 
+
+Rajesh Ranganath 
+
+NYU 
+
+## Abstract 
+
+Modeling interventions that include timing is important in many domains, such as treatments in healthcare and transactions in finance. However, standard next-token predictors, typically implemented using transformers, do not naturally support altering the timing of specific future events. We develop Competing Event Models 
+
+(CEMs) 1, autoregressive world models for events in irregular time: once trained on observational data, a CEM can simulate trajectories under any intervention that can be carried out in practice, i.e. any policy that decides what to do and when based on the observed history. Drawing from the competing risks literature, CEMs model independent distributions for latent times of each event type, where the earliest sampled time determines the next event. This makes interventions on timing straightforward and sampling efficient, and through appropriate design choices, CEMs also model concurrent events. We evaluate CEMs on a cancer tumor volume simulator and on prediction tasks using the MIMIC-IV dataset. Our results show that CEMs accurately recover causal effects of sequential treatments in simulations while surpassing standard transformer baselines in predictive performance on 3 out of 4 real-world medical data tasks. 
+
+## 1 Introduction 
+
+Autoregressive models are the de-facto solution for generating sequential data in language (Radford et al., 2018), genetic sequences (Rives et al., 2021), medical records (Steinberg et al., 2021), and more. Modeling interventions with such architectures can be applied to tasks like off-policy evaluation (Uehara et al., 2025) and policy optimization (Yu et al., 2020). Consider modeling medical records and observing the data of a patient suffering from heart failure. A cardiologist may wish to assess the risk of worsening conditions (e.g., experiencing decompensation) or side effects under different treatment policies/regimens. Such causal inference questions are important in medicine (Joshi et al., 2025; van Amsterdam et al., 2022; Chen et al., 2021), and generating potential trajectories under regimens of interest is an attractive way to answer them. In many scenarios, the timing of treatment is a crucial aspect of treatment policies. For example, we may want to understand how the patient trajectory would change if a treatment was administered a month later or a week earlier than planned. More elaborate questions involve multiple types of events (e.g., treatments and measurements) and dynamic policies, such as: “What if in the future we treat the patient whenever cholesterol levels above a certain threshold are measured?”. However, we claim here that common autoregressive models of the observational distribution, e.g., transformers trained for next-event or next-token prediction, do not naturally lend themselves to sampling from interventional distributions that modify the timing of a specific event type. This is because these models directly parameterize the time of the next event, regardless of its type. We address this   
+
+> ∗Correspondence to yoav.wald@technion.ac.il
+> 1Code will be made available at https://github.com/rajesh-lab/competing-event-models
+> 40th Conference on Neural Information Processing Systems (NeurIPS 2026). arXiv:2612.04199v1 [cs.LG] 2 Dec 2026
+
+Figure 1: A competing event model for a simplified example with E = {💊 , , }, corresponding to treatment (e.g. statins), lab measurements (cholesterol), and occurrence of cardiovascular disease (myocardial infarction) accordingly. A neural network processes past events Ht and outputs a time distribution qe for each type e ∈ E . The next event type is determined by the smallest sampled time (here t💊 ). Interventions replace a specific qe with an alternative distribution. limitation by augmenting autoregressive models to predict latent times for each event type. Our contributions are as follows: • We develop Competing Events Models (CEMs), autoregressive models based on a competing-events representation that assigns a latent time variable to each event type. This representation enables interventions on both what events occur and when they occur. The model, sampling procedure, and interventions are illustrated in fig. 1. • We create a training procedure that scales to large event vocabularies and long trajectories. We also show how to model concurrent events, either directly during training or by converting between the competing-events representation and other representations of the next-event distribution. These capabilities are important for real-world datasets such as MIMIC-IV, which contain many event types, long trajectories, and a large proportion of concurrent events. • We implement CEMs with transformers and show they enable accurate off-policy evaluation on simulated data and competitive performance on real-world healthcare risk prediction tasks. 
+
+## 2 Modeling Interventions in Point Processes 
+
+2.1 The Data Generating Processes 
+
+Following notation similar to Upadhyay et al. (2018) and Wald et al. (2025), E is the set of event types and we add a type END for the end of the sequence, denoting E = E ∪ { END }. The time intervals between events take values in a set T = T ∪ {∞} , where ∞ is understood as the end of the sequence. The set T can be continuous [0 , T ], or a finite set as in the implementation we use in experiments, where time is discretized ( T = [0 , 1, . . . , T ], Li et al. (2021)) or binned (T = {[0 , b 1], [b1, b 2], . . . , [bk, T ]}, Renc et al. (2024)). Notation is introduced as needed throughout the paper, and a summary of the notation is in appendix A. 
+
+Definition 2.1. P is a distribution over sequences of events in time, where an event is a tuple 
+
+(t, e ) ∈ T × E . A sequence is H = {(tk, e k)}nk=1 where only en = END, and histories in a sequence are denoted Ht := {(tk, e k) ∈ H : tk ≤ t}. For past events Ht, we denote the density or mass functions of the next event time and type by P (Tnext , E next | H t).The distribution defined above describes when events occur (Andersen et al., 2012, Section II), e.g. that treatment with statins is applied at time t. In practice we also want to model what occurred in the event with finer granularity, e.g. the dosage of statins that is given. These features can be easily added on top of CEMs, and we describe this in section 4.3. 
+
+2.2 Problem Setting: Interventions on Latent Times 
+
+How should we formalize an intervention on time and estimate it using an autoregressive model? Consider the query “What if we treat a patient in two weeks?”. Intuitively, we want to take the timing 2distribution of the treatment event a ∈ E and set it to a point mass in two weeks. To implement this using an autoregressive model, it is tempting to factorize the joint distribution over (Tnext , E next ) as 
+
+P (Tnext | Enext , Ht)P (Enext | H t). This is called “time conditioned on mark” in Neural Temporal Point Processes (Shchur et al., 2021). Under this factorization, a seemingly reasonable intervention is to replace P (Tnext | Enext = a, Ht) with the point mass distribution on two weeks. A closer look at this option reveals that P (Enext | H t), the distribution of the next event type, is invariant under this intervention. This is counterintuitive and problematic: changing treatment timing should affect the distribution over which event occurs next, e.g., death or hospital discharge. 2
+
+Instead, let us start from a foundational view of the problem. Following standard practice in causal modeling, we assign a variable and node in a Bayesian network to each intervenable object in the system. To this end Te is a timing variable for each event e ∈ E . An intervention on the “time of event 
+
+a” is then an intervention on the mechanism that determines Ta. We model this with a conditional timing distribution qa(Ta | H t), and an intervention replaces it with a target distribution of interest. The variables Ta can be thought of as a (probabilistic) alarm clock that rings at times sampled from 
+
+qa, in which the event occurs and the clocks for all events E are reset. Hence, what affects these clocks are the past events, Ht, and the values of Te determine the type and time of the next event to occur. This is described by the graph in fig. 2. 
+
+## Ht Tnext , E next 
+
+## T💊 
+
+## T
+
+## T
+
+## ...
+
+Figure 2: Graphical model depicting the time and type distribution of the next event, using latent times. 
+
+Causal model via the competing events representation. 
+
+Writing the distribution P induced by this graphical model while using the shorthand T E := [ T1, . . . , T |E| ] gives 
+
+P (Enext , T E | H t) = q(Enext | T E ) Y
+
+> e∈E
+
+qe(Te | H t),Tnext = TEnext . (1) Our goals are to learn this model from observed data, and use it to estimate trajectories under interventions. An inter-ventional distribution ˜P replaces the conditional distribu-tion qe(Te | H t), with a distribution of interest ˜qe(Te | H t).We are then interested in estimation problems under these interventional distributions, e.g. the expected time to a myocardial infarction (MI) as defined below. 
+
+Definition 2.2 (interventions and estimands) . An intervention ˜P (· | H t) = P (· | do (˜ qa(Ta | H t))) 
+
+on event a ∈ E in model P (see eq. (1)), replaces qa(t | H t) with a distribution ˜qa(Ta | H t) while keeping all other components of P fixed. Let f : Ω → R be a measurable function of trajectories, we define the corresponding causal estimand E ˜P [f (H) | H t].
+
+## 3 Summary of the Method 
+
+Figure 3: (a) Example of a transformer producing distributions over latent times Te. (b) The likelihood that we optimize to train a CEM, where for brevity, Ht is omitted and a discrete timeline is taken. (c) The next event sampling procedure from a trained CEM. The ordering ≺ is used to break ties between latent times when the minimum is not unique, and the likelihood is adjusted accordingly. We present the implementation of CEMs here and then explain each component of the solution in section 4. The implementation follows eq. (1) by fitting the parameters θ to learn distributions     
+
+> 2Similar challenges arise if we intervene on joint probabilities P(Tnext , E next =a), since shifting time mass for one event type requires renormalizing the distribution, which may induce unintended changes in other event probabilities.
+
+3{qe(Te | H t; θ)}e∈E . This specifies all the components of eq. (1) except q(Enext | T E ), which we fix to a point-mass distribution q(Enext = enext | T E = tE ) = 1 on the event with minimal time enext = arg min ≺;e te. Here, ≺ is an ordering of the event types E, so arg min ≺ chooses the event with minimum time from tE , where the first minimizer according to ≺ is chosen if the minimum is non-unique. Training optimizes the log-likelihood, shown in fig. 3(b), where 
+
+Fe[te | H t; θ] := qe(Te < t e | H t) is the CDF of the distribution qe. At inference time, latent times are sampled for each e ∈ E and the minimum is chosen (with ties broken according to ≺), see fig. 3(c). To estimate an effect, we replace the fitted qa with ˜qa of interest and sample complete trajectories 
+
+{H i}mi=1 , conditioned on Ht, see fig. 4. The estimate is then E ˜P [f (H) | H t] ≈ m−1 P 
+
+> i
+
+f (Hi).Section 4 motivates and details each component of CEMs, Section 5 relates CEMs to intensity-based representations and prior work, and section 6 evaluates them. 
+
+Figure 4: Example of an intervention on q💊 , and the trajectories sampled for effect estimation. 
+
+## 4 Competing Event Models 
+
+The latent times Te and distributions qe(Te | H t; θ) are common in survival analysis and competing risks (Crowder, 2012; Kalbfleisch & Prentice, 2002; Tsiatis, 1975; Lee et al., 2018; Ranganath et al., 2016; Miscouridou et al., 2018), where another risk may cause an event before the risk of interest. CEMs extend these principles to sequence data and interventions on timing. 
+
+4.1 Why Events Compete 
+
+We begin by choosing a form for q(Enext | T E ) in eq. (1), based on assumed properties of interven-tions, defined by the following axioms. 
+
+Axiom 4.1. For the causal model defined in eq. (1) with T as a finite set, let the CDFs of qe(Te | H t)
+
+be denoted by Fe[te | H t; θ] := qe(Te < t e | H t). Let a ∈ E and the corresponding interventional distributions of the form ˜P (· | H t) = P (· | do (˜ qa(Ta | H t))) . For any choice of {qe}e∈E and an intervention ˜qa, consider the following axioms: a. (No backward effect) If ˜Fa[s | H t] = Fa[s | H t] for all t ≤ s ≤ t + ∆ where ∆ > 0, then 
+
+P (Enext = e, T next = s) = ˜P (Enext = e, T next = s) for all e ∈ E and t ≤ s < t + ∆ .b. (Expressivity) Any distribution P (Enext , T next |H t) supported on E × T ∪ (END , ∞), can be realized by some {qe}e∈E where qe(∞|H t) > 0 for every e ∈ E with P (Enext = e | H t) = 0 .
+
+Competing events as a consequence of axioms. Axiom 4.1(b) simply asks that our causal model can express any distribution over the observed events. For example, a choice that violates this is 
+
+q(Enext = e′ | T E ) = 1 for some specific e′ ∈ E , as it cannot express distributions where events other than e′ occur. The axiom further asks that event types that do not occur can be represented by clocks that, with positive probability, never ring, which gives Te = ∞ its intended meaning that e
+
+does not occur. Axiom 4.1(a) is also rather intuitive: intervening on what happens after a future time 
+
+t + ∆ , should not affect what happens up until that time. 3 Lemma 4.1 that we give below and prove in appendix B shows that these two axioms characterize q(Enext | T E ) so it chooses an event with minimal time, which motivates CEMs as described in definition 4.1. 
+
+Lemma 4.1. For the causal model in eq. (1) to satisfy axiom 4.1 for all settings of {qe}e∈E and interventions ˜qa for any a ∈ E , it must satisfy q(Enext = e | T E = tE ) = 0 ∀e / ∈ arg min e′ te′ .     
+
+> 3In the continuous case where T= [0 , T ], this axiom is stated with equality for any measurable subset of E × T .
+
+4Definition 4.1 (Competing Event Models) . A CEM is a parametric model of eq. (1), consist-ing of conditional mass (or density) functions, {qe(Te | H t; θ)}e∈E , whose CDFs are denoted by 
+
+Fe[te | H t; θ] := qe(Te < t e | H t). The induced distribution q(Tnext , E next | H t; θ) is obtained by pushing forward Enext ∈ arg min e∈E {Te}, T next = TEnext .
+
+CEMs in continuous time and no-concurrent-events. A canonical setting that is simple to model is when T = [0 , ∞) and there are no concurrent events in the data. This is simple because models are based on absolutely continuous distributions qe (e.g. mixtures of Gaussians) and then the probability of a tie Te = Te′ for a pair e′̸ = e is 0. So, the winning event emin = arg min e te is well-defined, and the expression we gave in lemma 4.1 simplifies further to q(Enext = emin | T E =
+
+tE ) = 1 . The log-likelihood of observing an event (tnext , e next ) is given by L(tnext , e next | H t) = log qenext (tnext | H t) + P 
+
+> e̸=enext
+
+log (1 − Fe[tnext | H t]) , which is composed of the likelihood that 
+
+Tenext takes tnext and all other Te take larger values. In appendix B.2 we also show there is a one-to-one correspondence between joint distributions P (Tnext , E next ) and their competing event representations. Although models without concurrent events are useful, many datasets of interest, and particularly electronic health records, do have concurrent events. We turn to this case next. 
+
+4.2 CEMs with Concurrent Events and in Discrete Time 
+
+Concurrent events arise naturally when multiple lab measurements are taken at the same time, events occur at very close proximity and then recorded with the same timestamp, and many other cases. In this section, we wish to model such data in its natural form. 
+
+Atoms and discrete times. A simple and mathematically principled way to model concurrent events is to expand the original E to include subsets, resulting in 2|E| types. For J = {e′
+
+> 1
+
+, . . . , e ′
+
+> L
+
+}, a CEM would have a distribution qJ of a latent time where the events J occur simultaneously. This puts us back in the no-concurrent-events setting in section 4.1, but it is intractable to implement: a distribution over 2|E| types is too large to store in memory even for a modest |E| . The next sim-ple solution is to represent simultaneous events autoregressively, as a sub-sequence of |J| events, 
+
+(tnext , e ′
+
+> 1
+
+), (0 , e ′
+
+> 2
+
+), . . . , (0 , e ′
+
+> L
+
+). To generate such sequences, a model has to place a strictly positive probability on time 0, i.e., it is an atom . Introducing an atom avoids the exponential blowup of the naïve solution, but diverges from the no-concurrent-events setting. In models with finite T all time slots are atoms, and they are a natural setting to study them. Thus, in this section our focus is models where T is a finite set , both because this is used in practice (e.g. bins T = {[0 , b 1], [b1, b 2], . . . }
+
+are used in Renc et al. (2024) and in our experiments) and because it makes us handle atoms and concurrent events. To simplify notation, we take, without loss of generality, T = {0, 1, . . . , T }.
+
+Tie-breaking, orderings and the likelihood. For a CEM, when {qe}e∈E distributions are over finite sets, they have atoms and there is a non-zero probability of ties in T E . So unlike the no-concurrent-events case, arg min e Te may be non-unique, and q(Enext | T E ) must break the ties between minimizers. For example, by spreading the probability equally between the winning events, or picking a type deterministically among the winners. The choice of tie-breaking technique matters for the computational complexity of training an autore-gressive model. Under such a model, the likelihood that events J = {e′
+
+> 1
+
+, . . . , e ′
+
+> L
+
+} occur simultane-ously at time tnext is a sum of likelihoods over all permutations of these events, i.e. subsequences that represent events J. Writing this down explicitly, π(L) is the set of permutations over L elements, we get the expression: P 
+
+> σ∈π(L)
+
+P (Enext = e′
+
+> σ(1)
+
+, T next = tnext | H t) QLj=2 P (Enext = e′
+
+> σ(j)
+
+, T next =0 | H t, (tnext , e ′
+
+> σ(1)
+
+), . . . , (0 , e ′
+
+> σ(j−1)
+
+)) . Computing this during training can be intractable due to the sum of L! items. We consider a tie-breaking strategy that endows the model with an ordering ≺ over all types E, where if e ≺ e′ then e is always preferred in a tie with e′.
+
+Definition 4.2. Let ≺ denote an ordering over the event types E and min ≺ the operator that chooses a minimum element while breaking ties using ≺. A CEM under the ordering ≺ is the model in eq. (1) where q(Enext = e | T E = tE ) = 1[e = arg min ≺,e ′ te′ ].An attractive property of orderings is that they let us drop the sum over all permutations π(L)
+
+and assuming that e′ 
+
+> 1
+
+≺ e′ 
+
+> 2
+
+≺ . . . ≺ e′
+
+> L
+
+, the new expression for the likelihood above re-duces to a single summand P (Enext = e′
+
+> 1
+
+, T next = tnext | H t) QLj=2 P (Enext = e′ 
+
+> j
+
+, T next =0 | H t, (tnext , e ′
+
+> 1
+
+), . . . , (0 , e ′
+
+> j−1
+
+)) . The likelihood for each event in a trajectory (regardless of whether 5it is concurrent with other events as part of J) under an ordering ≺ is then given by 
+
+L(tnext , e next | H t) = log qenext (tnext | H t) + X
+
+> e≺enext
+
+log (1 − Fe[tnext + 1 | H t]) + X
+
+> e≻enext
+
+log (1 − Fe[tnext | H t]) . (2) 
+
+Interventions in the presence of concurrent events. Beyond computation, tie-breaking dictates the semantics of qa and interventions on it. In appendix B.3 we discuss this extensively, and here we aim to give an intuitive summary. Under ≺, qa(ta | H t) is the probability that a occurs at ta conditioned on no events occurring in (t, t a) and also no preceding events e ≺ a occurring at ta. Consequently, 
+
+a’s position in ≺ determines what concurrent information a decision on when to do a can leverage. The two intuitive examples being: • Placing a last in ≺: qa(ta | H t) is the probability of a at time ta, and that after it in the sequence there are no other events generated at time ta.• Placing a first in ≺: qa(ta | H t) is the probability of a at time ta, and it is unknown whether other events e ≻ a occur simultaneously. In other words, it is the probability that any J ⊆ E 
+
+where a ∈ J occurs at time ta.In our statins and MI example, say we take ≺💊 . This means an intervention on 💊 can express interventions such as prescribing statins conditionally on a high cholesterol reading observed at the exact same timestamp t (via ˜q💊 (0 | H t, (tnext , )) = 1 ). On the other hand, an intervention on 
+
+can set the lab test at some time tnext and have the prescriptions or other labs that usually occur with it follow suit. Both interventions are useful in practice, but in our experiments, we focus on interventions where the target event is last in ≺.Crucially, ordering does not restrict observational expressivity of the model. As we state below, any choice of ≺ can represent any joint distribution P (Tnext , E next ), it simply defines the factorization and interventional semantics. The result is a direct consequence of lemma B.7 in the appendix, where we give a procedure to transform a joint distribution to a CEM under any chosen ≺.
+
+Lemma 4.2. Let P (Tnext , E next ) be a joint distribution. There exists a CEM under ordering ≺,
+
+{qe}e∈E , that represents it. The representation is unique for all values qe(t) where P (Tnext =
+
+t, E next = e) > 0, and the CEM satisfies axiom 4.1. 
+
+4.3 Implementation and Scalability 
+
+Several details require attention when implementing CEMs at scale: adding event features, efficient gradient computation in training and computing effect estimates at inference time. 
+
+Training CEMs at scale. Denoting |T | as the number of parameters required to describe the distribution qe, we see that to implement a CEM and optimize L(H; θ), a neural network has to output the parameters of {qe}e∈E , a tensor of size b × n × |E| × |T | where n is the length of the sequence and b is the batch size. When |E| is large, for example, when we train a CEM on 
+
+|E| > 80 , 000 and n > 100 in section 6, the memory of a single GPU would be well exhausted. In this scenario, the objective in eq. (2) is attractive because it decomposes over E, so that during optimization we can obtain an unbiased approximation of the gradient by only computing the logits for a randomly drawn subset of E. Specifically, in our implementation we optimize the likelihood of observed events qej (tj | H tj−1 ) in full, while subsampling K < |E| codes for the log-survival terms 
+
+log(1 − Fe[tj | H tj−1 ]) of eq. (2) and rescaling this part of the loss by |E| /K . Note that this strategy can be applied due to the competing events representation, since likelihoods for other representations such as the logits of the raw joint distribution P (Tnext , E next ) do not decompose similarly. Lastly, our experiments use a discretized timeline It is also worth noting that while our experiments use a discretized timeline where it is striaghtforward to calculate the CDF Fe. But continuous distributions such as mixture densities (Han et al., 2022) can also be used without implementing integration, via an unbiased gradient estimator (appendix B). 
+
+Interventions at inference time and supporting multiple orderings. To apply an intervention on a fitted model q(·; θ), we can manually set the time Ta to a value t + δ and follow the min-time sampling procedure to estimate queries of the form “what if we treat at time t + δ?”. More generally, replacing qa(·; θ) with a closed-form alternative, as we do in our experiments, is straightforward. 6Our implementation trains a shared transformer representation and a separate linear prediction head 
+
+θe for each e ∈ E . An important architectural consideration is how to adjust our model to an ordering 
+
+≺ chosen at inference time. To this end we specify two methods. (i) Architecture based. The method we use in section 6 draws random permutations on E during training, embeds the corresponding ordering ≺ as prefix tokens at the start of each trajectory using cross-attention with a small set of learned query vectors. During pretraining we optimize the likelihood in eq. (2) according to these drawn orderings and learn a model that handles arbitrary orderings at inference time. Figure 6 in appendix C describes this architecture. (ii) Representation conversion. Appendix B gives an 
+
+O(|T | × |E| ) procedure that converts P (Tnext , E next ; θ) to a competing events representation under a desired ≺, trading a simpler model for computation at inference time. Our experiments show that the architectural solution is stable for the problem we study. 
+
+Additional features and interventions on what to do. As pointed out in the introduction, it is often desired to intervene on what to do and not just when to do it. That is, intervening on features of the event, such as the dosage of a drug. To this end we include additional features zj ∈ R for each event 
+
+(tj , e j ), so the trajectories are composed of triplets {(tj , e j , z j )}nj=1 . Then each event with a feature 
+
+zj is encoded by 2 items in the sequence, the first represents (tj , e j ), and the second encodes zj . That is, the prediction of zj aims to simulate the distribution P (Znext |H t, t next , e next ).To conclude, algorithm 2 in appendix C gives the full pseudo-code for training, sampling and effect estimation, including the ordering from section 4.2 and additional numerical features. 
+
+4.4 Identifiability of Causal Estimands 
+
+In most real-world settings we do not observe all events relevant to an estimation problem; for example, treatments may depend on a patient’s appearance, which is not recorded. We therefore extend the observed types E with unobserved types U, whose trajectories we denote by HU , so that clocks may depend on them, qe(Te | H t, HU 
+
+> t
+
+), while the CEM we fit learns the marginal distribution over E. The events of type e in a trajectory H are denoted He.
+
+> Ht
+> Ht
+> H💊 t
+> T💊
+> T
+> Tnext , E next
+
+Figure 5: Example of unob-served confounding that vio-lates the identifiability condi-tions in assumption 4.1. Gray nodes are observed, white nodes are not. Since the CEM learns a marginal distribution, it may produce an incorrect estimate of the causal effect. Here we specify conditions under which CEMs do recover the correct effect. These were devel-oped in Røysland et al. (2022); Didelez (2008) and are essentially a generalization of no-unobserved-confounding, or more precisely of sequential exchangeability (Hernán & Robins, 2010) to timing effects. Unobserved confounders are unobserved events whose history affects the future times of both the treatment and the out-come. Looking back at our example of statin treatment to prevent MI, these are events that affect the timing of both the outcome 
+
+y = and a =💊 . Let f (H) = f (Hy ) denote the time an MI occurs in trajectory H, and consider an intervention on a (as in definition 2.2). 4 One example of such a confounding event is a patient’s past salary, u = . It affects a patient’s financial means to obtain medication, and also affects risk of MI through lifestyle factors such as better nutrition. This is described in fig. 5. Intuitively, if individuals with high salaries are both healthier due to their lifestyle and tend to take the drug more often, then estimation via a model that does not take past salaries into account may attribute the improved outcomes to the drug even though in reality it has a non-significant effect. The assumption below restricts the regimes in which we guarantee correct effect estimation to those where such unobserved confounding is absent. For an unobserved confounder u, condition (i) roughly says that u holds no information about the treatment a, while condition (ii) says u does not hold information about the outcome. 5 We additionally assume overlap, P ≫ ˜P , i.e., that ˜P is absolutely continuous w.r.t P .
+
+Assumption 4.1. Let f (H) = f (Hy ) where y ∈ E is an outcome type. We assume the unob-served processes can be decomposed as U = [ u1, . . . , u l] such that for each ui, where we denote                  
+
+> 4Formally, with unobserved events U, definition 2.2 should be modified so an intervention replaces qa(Ta| H t,Hut)and not qa(Ta| H t).
+> 5Condition (ii) is stated on E \ aand not just y, since under sequential effects, the graph is unrolled and effect of uon y
+> can flow from other sources. Assumptions based on sequential exchangeability (Hernán & Robins, 2010) can also be phrased.
+
+7U>i = [ ui+1 , . . . u l], it holds either that (i) qa(Ta | H t, Hui 
+
+> t
+
+, HU>i  
+
+> t
+
+) = qa(Ta | H t, HU>i  
+
+> t
+
+), or (ii) 
+
+qe(Te | H t, Hui 
+
+> t
+
+, HU>i  
+
+> t
+
+) = qe(Te | H t, HU>i  
+
+> t
+
+) for all e ∈ {E \ a} ∪ U >i .
+
+Assumption 4.1 fails in fig. 5: With U = { }, (i) requires removing the edge Ht → T💊 , and (ii) requires removing Ht → T . The ordered traversal of U extends this to confounding through sequences of unobserved variables. Unobserved confounding also makes the Te dependent given Ht,so the independent latent times (conditionally on Ht) that CEMs learn may be an incorrect world model. In Pearl’s terminology, it fits a Markovian model (Pearl, 2009, Sec. 1.4.2), while in reality the data generating process it unlikely to be Markovian w.r.t the observed data. This cannot be verified from observed data since a Markovian model can express any P (Tnext , E next ), see Tsiatis (1975) in the context of latent times. In appendix B.5 we prove that under assumption 4.1 the CEM still gives a correct estimate of E ˜P [f (H) | H t]. Its clocks should still be interpreted with care: For example, we should not assign the distribution q (t | H t; θ) a causal interpretation as the probability density that MI occurs at t when all other events are prevented . This is because this intervention acts on all E \ { } at once, and it is unlikely that none of them are confounded with MI. Rather, it is the probability that MI occurs at t given that no other event occurs before it. 
+
+## 5 Connection to Intensity Based Representation and Related Work 
+
+5.1 Interventions on Intensities vs. Interventions on Competing Clocks 
+
+The intensity λe(t) is the probability that e occurs at t, conditioned on no event occurring beforehand; in discrete time, λe(tnext ) = P (tnext , e )/P (Tnext ≥ tnext ). Several works define interventions on time by replacing λe → ˜λe (Lok, 2008; Didelez, 2008; Rytgaard et al., 2022; Røysland, 2011; Qu et al., 2023; Schulam & Saria, 2017; Wald et al., 2025). We would expect this formalism and the CEM one to coincide: : if ˜P results from qa → ˜qa, then λe = ˜λe for all e̸ = a.It is important to understand how the two representations relate and what to consider when imple-menting a model for one or the other. This holds in continuous time without concurrent events (see lemma B.2), but in discrete time only when a is last under ≺. However, for discretized time it is no longer true. The correspondence only holds when a is last under the ordering ≺. Furthermore, when there are concurrent events the interventions on intensities become unintuitive. We provide intuition and technical details in section B.3.2, as well as a proof for the following result which states that given a choice of ordering, any intervention in an intensity-based representation can be expressed as a competing-events based intervention. 6
+
+Theorem 5.1. Let λ and ˜λ be intensities that represent distributions over the next time and event, before and after an intervention on λa. There exists competing event models q, ˜q and ordering ≺
+
+under which the models induce the same distributions as λ, ˜λ respectively, and qe = ˜ qe ∀e̸ = a.
+
+Implementation considerations. In practice, sampling from intensity-based models in continuous time requires algorithms such as thinning (Lewis & Shedler, 1979), which are non-standard in autoregressive models, and their normalization does not allow the unbiased subsampling of event types that we use for CEMs (see section 4.3). 
+
+5.2 Related Work Neural Temporal Point Processes and Predicting Next Times. Many generative models for irregular time series neither implement interventions nor handle concurrent events. Neural Hawkes processes (Mei & Eisner, 2017) and recent foundation models (Shmatko et al., 2025; Steinberg et al., 2023) parameterize intensities λe directly, requiring non-standard sampling such as thinning (Lewis & Shedler, 1979) and assuming continuous time where concurrent events have probability zero. Intensity-free models (Shchur et al., 2019) learn P (Tnext | H t; θ) instead, which is common in recent transformer-based healthcare models (McDermott et al., 2023; Song et al., 2024; Yang et al., 2023; Labach et al., 2023; Hill et al., 2023; Pang et al., 2024; Renc et al., 2024). However, as discussed in section 2, this governs the next time for an event of any type, making it unclear how to implement an intervention on treatment timing.             
+
+> 6No single q(Enext |TE)gives this correspondence for between interventions on qaand λafor all a∈ E , see lemma B.4.
+
+8Interventions on Time. The formalism of interventions on intensities of events was developed in (Lok, 2008; Didelez, 2008), with subsequent statistical tools including targeted estimators (Rytgaard et al., 2022; Nie et al., 2021) and neural approaches (Vanderschueren et al., 2023; Hess & Feuerriegel, 2025). Most neural solutions condition on history Ht0 up to some time t0 and specify a static intervention for all future treatments (e.g., what if we treat in two months, regardless of what happens in the interim). By contrast, the interventions we consider are dynamic : they depend on Ht up to the treatment time (e.g., treating sooner if the condition worsens) and are often called policies .
+
+Off-policy Evaluation and Model Based RL. Effect estimation of policies from observational data is studied as Off-Policy Evaluation (OPE) (Uehara et al., 2025; Oberst & Sontag, 2019), predominantly on regularly-spaced timelines. Interventions on when to act that arise naturally in the irregularly sampled data we consider, require time to be part of the policy. Some RL work explores this in online settings (Upadhyay et al., 2018; Qu et al., 2023). In the off-policy setting, the closest work is Wald et al. (2025), who fit a value function for a specific policy and outcome. CEMs instead provide a world model, enabling evaluation of multiple policies and outcomes without retraining. 
+
+## 6 Experiments 
+
+Evaluating causal estimators requires simulators to provide ground truth interventional outcomes. To this end, we work with a commonly used tumor growth simulator (Bica et al., 2020; Seedat et al., 2022; Vanderschueren et al., 2023; Hess & Feuerriegel, 2025) to do off-policy evaluation. CEMs are also distribution estimators, and the correctness of any causal estimate obtained with them relies on how well they learn the data distribution. This property can be evaluated on real-world observational data; therefore we use risk prediction tasks on MIMIC-IV. 
+
+6.1 Datasets and Methods 
+
+The cancer simulator has N = 10 ,000 trajectories and |E| = 4 (OPE task), and MIMIC-IV has 
+
+N = 246 ,773 and |E| = 83 ,065 (risk prediction). We use the MEDS standard and MEDS-torch package (Arnrich et al., 2024; Oufattole et al., 2024), a suite of tools to process event streams of the form (t, e, z ). Performance of baseline methods on the MIMIC-IV tasks is also obtained from the package. (i) Tumor volume simulator. The simulated dataset comes from a pharmacokinetic model of tumor growth in cancer (Geng et al., 2017; Bica et al., 2020). This setting was adapted in prior works to study effect estimation with irregularly sampled times, yet with non-dynamic policies. We describe the task for this experiment and give the details of the simulation environment in appendix C. The simulator works in discrete time t ∈ [T ] where T = 20 , and irregular event times are induced by the tumor volume being unobserved at most times. We have E = {x, achemo , aradio }
+
+and another static feature corresponding to the type of patient, where the mark zt ∈ R+ for x is the tumor volume. The volume is observed with probability σ((¯ zt−d:t−1/d max ) − 1.5) , where ¯zt−d:t−1
+
+is the average (potentially unobserved) tumor volume over the last d time steps, and dmax is the maximum considered volume. The treatments are radiotherapy, chemotherapy, or combined therapy when the two events are concurrent. Treatment policies are determined by two parameters (γ, β ),where each type of treatment is assigned with probability σ(γ(xlast − β) + t − tlast ). Here, xlast is the last observed volume and tlast is the time of the last treatment. β controls how often treatments are applied, while γ controls the dependence of treatment assignment on tumor volume. The task is to predict tumor volume at time T given the history Ht, if for times greater than t, the patient will be treated with a policy of interest (γ, β )int . (ii) MIMIC-IV (Johnson et al., 2020) . We extract the dataset into MEDS format, which contains trajectories of medical event codes (labs, prescriptions, admissions etc.), their timestamps, and associated numerical values. Each trajectory corresponds to a patient. Following Oufattole et al. (2024), we filter trajectories with fewer than 10 events and remove codes that appear in fewer than 10 , 000 patients. We discretize time differences between events into 
+
+74 bins based on quantiles. CEMs are pretrained with next-event prediction on these trajectories. The tasks we evaluate are medical risk prediction tasks, including in-hospital, ICU, and post-discharge mortality prediction, as well as 30-day hospital readmission. 
+
+Architecture. We implement CEMs by modifying a decoder-only transformer based on GPT-2. Token dimensions and number of layers vary between the two datasets, but we use the same backbone for all methods within the same dataset. For CEMs we make the modifications described in section 4.3: 
+
+|E| prediction heads are introduced for the latent times Te; each head is a rank-8 matrix multiplication of the last-layer representation. In MIMIC-IV, we subsample event types from E during optimization 9Table 1: (a) NRMSE for tumor growth simulation. Top table: CEMs, EDQ and a direct forecasting model are comparable under the observational policy they are trained on. Under an intervention, CEM is more stable than the baselines. Bottom table: Estimation for CEMs is inaccurate when intervening incorrectly, or encoding a wrong order for tie breaking. (b) AUROC for medical risk prediction tasks, comparing finetuning under pretraining methods and a supervised model.                                 
+
+> (γ, β )obs ERM / MC FQE EDQ CEM
+> (γ, β )int = (6 ,0.5) (6 ,0.5) 0.180 ±0.017 0.560 ±0.021 0.204 ±0.013 0.189 ±0.009
+> (10 ,0.75) 0.327 ±0.015 0.707 ±0.017 0.262 ±0.017 0.184 ±0.011
+> CEM ablations Wrong policy (6 ,0.75) Wrong tie break
+> (10 ,0.75) 0.228 ±0.010 0.584 ±0.015
+
+(a) Method Hosp ICU Discharge Readmission OCP 87.3 ±0.4 75.8 ±0.4 85.6 ±0.1 71.5 ±0.2                                         
+
+> EBCL 86.5 ±0.2 77.4 ±0.7 85.6 ±0.1 71.8 ±0.1
+> AR 74.0 ±0.6 65.1 ±2.2 76.0 ±1.8 64.4 ±0.5
+> Value 88.2 ±0.1 77.3 ±0.8 86.2 ±0.1 72.1 ±0.1
+> Super. 87.1 ±0.9 77.4 ±1.1 85.4 ±0.2 71.5 ±0.2
+> CEM 86.6 ±0.1 79.4 ±0.3 86.6 ±0.1 73.1 ±0.1
+
+(b) 
+
+with K = 1024 . We provide additional details about the implementation in appendix D. 
+
+Baselines and metrics. Cancer simulator. We compare CEMs to 3 methods: Empirical Risk Minimization / Monte-Carlo (ERM/MC) predicts the final volume from each prefix in the series, ignoring the intervention on the treatment policy used at evaluation; FQE (Le et al., 2019) performs dynamic programming in discrete time; EDQ (Wald et al., 2025) is a similar method but designed to handle interventions on time and irregularly sampled events. Appendix C describes the methods in more detail. For evaluation, we set fixed prediction times t1, . . . , t k in [0 , T ], take each trajectory from the test set, and let the models predict the volume at time T from the history Hti for i ∈ [k].For CEMs, prediction is made by generating 10 trajectories and averaging the volume estimate they produce at time T . We summarize the errors by taking the normalized RMSE over all test trajectories and time steps. MIMIC-IV. We compare finetuning a pretrained CEM against several pretraining baselines. These include two contrastive learning approaches, OCP (Jeong et al., 2023) and EBCL (Agrawal et al., 2022), as well as two forecasting based methods: Value forecasting (Tipirneni & Reddy, 2022) and auto-regression (AR). 7 We also include a supervised model trained on the same architecture, implemented and evaluated by Oufattole et al. (2024). We use the MEDS-torch repository to train our model with the same backbone and pipeline as the baselines. In supervised tasks, CEMs are fine-tuned with a single prediction head identical to the baselines. 
+
+6.2 Results 
+
+Table 1(a) reports the results on the tumor growth simulator. The first row of the top table evaluates models trained on data generated with the policy (γ, β )obs = (6 , 0.5) and tested on trajectories generated with the same policy. In this case, (γ, β )obs = ( γ, β )int , i.e., P = ˜P . The methods achieve similar errors indicating comparable predictive performance under their training distribution, except for FQE where gradients do not propagate the errors efficiently from the label at the end of the trajectory to set predictions in the beginning. In the second row, we keep (γ, β )int fixed but train the model on trajectories generated under a different behavior policy (γ, β )obs = (10 , 0.75) .FQE and EDQ are provided with the policy (γ, β )int during training and account for the shift via dynamic programming. CEM receives the new policy at test-time and generates data using it, whereas ERM/MC directly outputs its prediction without accounting for the policy shift. As expected, CEMs achieve a similar error to the models trained on data from (γ, β )int , while ERM/MC sees a considerably higher error. FQE underperforms again for similar reasons, while EDQ achieves the second-best performance. The bottom table shows two ablations: (i) plugging an incorrect policy into the CEM (changing γ but not β), and (ii) mishandling tied events by randomizing the order of tokens for tied events during training without encoding the tie-breaking order. Both ablations increase error relative to the correctly specified model. Appendix C has additional results for CEMs on other policies and a breakdown of prediction errors as a function of the prediction time tk.Table 1(b) presents finetuning results on MIMIC-IV. Value forecasting performs best for in-hospital mortality prediction, while CEMs achieve the highest AUROC on the remaining tasks. These results demonstrate that CEMs provide an effective parameterization for modeling interventions while learning representations useful for downstream tasks. 
+
+Conclusion. CEMs are world models for irregularly timed events, in which interventions on when 
+
+> 7Value forecasting encodes one time window and predicts the codes and values in the next. AR predicts the next event’s code, value, and time given the prefix, with separate prediction heads.
+
+10 and what to do amount to replacing a single clock. CEMs achieve the highest AUROC on 3 of 4 MIMIC-IV tasks, showing they also learn representations useful for downstream tasks. Limitations, including the identifiability assumptions and the need for validation on real-world effect estimation questions, are discussed in section 7. 
+
+## 7 Conclusion and Limitations 
+
+We developed Competing Event Models, an autoregressive approach for effect estimation under sequential policies in irregular time. Drawing from the competing risks literature, CEMs introduce latent time variables for each event type, enabling straightforward interventions on timing while naturally handling concurrent events via an ordering-based solution. Beyond effect estimation, one can also expand our framework to optimize a timing policy under a reward function. Limitations include the standard no-unobserved-confounding assumption required for identifiability, and the need for rigorous validation on real-world effect estimation questions, both important directions for future work. Replacing the identifiability assumptions, or working on larger problems, may change implementation details. For example, in implementing orderings, the solutions presented in section 4.3 may not be ideal and other approaches can be considered (like using the conversion procedure to produce conversions between representations w.r.t different orderings and teach a model trained on a single ordering how to convert between them). Although accurate causal effect estimation could support clinical decision-making, deployment without sufficient validation risks reinforcing biases present in observational data or producing unreliable recommendations when applied to settings that differ from training. 
+
+## Acknowledgments 
+
+We thank Aahlad Puli and Shalmali Joshi for discussions that helped shape the final version of the paper. We also thank Carmel Pe’er, Raghav Singhal, Mark Goldstein, and Shauli Ravfogel for helpful discussions. Dr. Yoav Wald is the Ravitz Foundation Faculty Fellow. This work was partly supported by the NIH/NHLBI Award R01HL148248, NSF Award 1922658 NRT-HDR: FUTURE Foundations, Translation, and Responsibility for Data Science, NSF CAREER Award 2145542, ONR N00014-23-1-2634, NIH R01CA296388, NSF 2404476, Optum, the Gates Foundation, and Apple. This work was also supported by the Institute of Information & Communications Technology Planning & Evaluation (IITP) with a grant funded by the Ministry of Science and ICT (MSIT) of the Republic of Korea in connection with the Global AI Frontier Lab International Collaborative Research Agreement. (No. RS-2024-00469482 & RS-2024-00509279). 
+
+## References 
+
+Monica N Agrawal, Hunter Lang, Michael Offin, Lior Gazit, and David Sontag. Leveraging time irreversibility with order-contrastive pre-training. In International Conference on Artificial Intelligence and Statistics , pp. 2330–2353. PMLR, 2022. Per K Andersen, Ornulf Borgan, Richard D Gill, and Niels Keiding. Statistical models based on counting processes . Springer Science & Business Media, 2012. Bert Arnrich, Edward Choi, Jason Alan Fries, Matthew BA McDermott, Jungwoo Oh, Tom Pollard, Nigam Shah, Ethan Steinberg, Michael Wornow, and Robin van de Water. Medical event data standard (meds): Facilitating machine learning for health. In ICLR 2024 Workshop on Learning from Time Series For Health , pp. 03–08, 2024. Ioana Bica, Ahmed M Alaa, James Jordon, and Mihaela van der Schaar. Estimating counterfactual treatment outcomes over time through adversarially balanced representations. In International Conference on Learning Representations , 2020. URL https://openreview.net/forum?id= BJg866NFvB .Irene Y Chen, Shalmali Joshi, Marzyeh Ghassemi, and Rajesh Ranganath. Probabilistic machine learning for healthcare. Annual review of biomedical data science , 4(1):393–415, 2021. 11 Martin J Crowder. Multivariate survival analysis and competing risks . CRC Press, 2012. Daryl J Daley and David Vere-Jones. An introduction to the theory of point processes: volume I: elementary theory and methods . Springer, 2003. Vanessa Didelez. Graphical models for marked point processes based on local independence. Journal of the Royal Statistical Society Series B: Statistical Methodology , 70(1):245–264, 2008. Changran Geng, Harald Paganetti, and Clemens Grassberger. Prediction of treatment response for combined chemo-and radiation therapy for non-small cell lung cancer patients using a bio-mathematical model. Scientific reports , 7(1):13542, 2017. Xintian Han, Mark Goldstein, and Rajesh Ranganath. Survival mixture density networks. In Machine Learning for Healthcare Conference , pp. 224–248. PMLR, 2022. Miguel A Hernán and James M Robins. Causal inference . CRC Boca Raton, FL, 2010. Konstantin Hess and Stefan Feuerriegel. Stabilized neural prediction of potential outcomes in continuous time. In The Thirteenth International Conference on Learning Representations , 2025. Brian L Hill, Melikasadat Emami, Vijay S Nori, Aldo Cordova-Palomera, Robert E Tillman, and Eran Halperin. Chiron: A generative foundation model for structured sequential medical data. In 
+
+Deep Generative Models for Health Workshop NeurIPS 2023 , 2023. Hyewon Jeong, Nassim Oufattole, Matthew Mcdermott, Aparna Balagopalan, Bryan Jangeesingh, Marzyeh Ghassemi, and Collin Stultz. Event-based contrastive learning for medical time series. 
+
+arXiv preprint arXiv:2312.10308 , 2023. Alistair Johnson, Lucas Bulgarelli, Tom Pollard, Steven Horng, Leo Anthony Celi, and Roger Mark. Mimic-iv. PhysioNet. Available online at: https://physionet. org/content/mimiciv/1.0/(accessed August 23, 2021) , pp. 49–55, 2020. Shalmali Joshi, Iñigo Urteaga, Wouter AC van Amsterdam, George Hripcsak, Pierre Elias, Benjamin Recht, Noémie Elhadad, James Fackler, Mark P Sendak, Jenna Wiens, et al. Ai as an intervention: improving clinical outcomes relies on a causal approach to ai development and validation. Journal of the American Medical Informatics Association , pp. ocae301, 2025. John D Kalbfleisch and Ross L Prentice. The statistical analysis of failure time data . John Wiley & Sons, 2002. Alex Labach, Aslesha Pokhrel, Xiao Shi Huang, Saba Zuberi, Seung Eun Yi, Maksims Volkovs, Tomi Poutanen, and Rahul G Krishnan. Duett: dual event time transformer for electronic health records. In Machine Learning for Healthcare Conference , pp. 403–422. PMLR, 2023. Hoang Le, Cameron Voloshin, and Yisong Yue. Batch policy learning under constraints. In Interna-tional Conference on Machine Learning , pp. 3703–3712. PMLR, 2019. Changhee Lee, William Zame, Jinsung Yoon, and Mihaela Van Der Schaar. Deephit: A deep learning approach to survival analysis with competing risks. In Proceedings of the AAAI conference on artificial intelligence , volume 32, 2018. PA W Lewis and Gerald S Shedler. Simulation of nonhomogeneous poisson processes by thinning. 
+
+Naval research logistics quarterly , 26(3):403–413, 1979. Rui Li, Stephanie Hu, Mingyu Lu, Yuria Utsumi, Prithwish Chakraborty, Daby M Sow, Piyush Madan, Jun Li, Mohamed Ghalwash, Zach Shahn, et al. G-net: a recurrent network approach to g-computation for counterfactual prediction under a dynamic treatment regime. In Machine Learning for Health , pp. 282–299. PMLR, 2021. Judith J Lok. Statistical modeling of causal effects in continuous time. The Annals of Statistics , pp. 1464–1507, 2008. 12 Matthew McDermott, Bret Nestor, Peniel Argaw, and Isaac S Kohane. Event stream gpt: a data pre-processing and modeling library for generative, pre-trained transformers over continuous-time sequences of complex events. Advances in Neural Information Processing Systems , 36: 24322–24334, 2023. Hongyuan Mei and Jason M Eisner. The neural hawkes process: A neurally self-modulating multivariate point process. Advances in neural information processing systems , 30, 2017. Valentyn Melnychuk, Dennis Frauen, and Stefan Feuerriegel. Causal transformer for estimating counterfactual outcomes. In International Conference on Machine Learning , pp. 15293–15329. PMLR, 2022. Xenia Miscouridou, Adler Perotte, Noémie Elhadad, and Rajesh Ranganath. Deep survival analysis: Nonparametrics and missingness. In Machine Learning for Healthcare Conference , pp. 244–256. PMLR, 2018. Xinkun Nie, Emma Brunskill, and Stefan Wager. Learning when-to-treat policies. Journal of the American Statistical Association , 116(533):392–409, 2021. Michael Oberst and David Sontag. Counterfactual off-policy evaluation with gumbel-max structural causal models. In International Conference on Machine Learning , pp. 4881–4890. PMLR, 2019. Nassim Oufattole, Teya Bergamaschi, Pawel Renc, Aleksia Kolo, Matthew B.A. McDermott, and Collin Stultz. MEDS-torch: An ML pipeline for inductive experiments for EHR medical foundation models. In NeurIPS Workshop on Time Series in the Age of Large Models , 2024. URL https: //openreview.net/forum?id=uwnK2LZtjX .Chao Pang, Xinzhuo Jiang, Nishanth Parameshwar Pavinkurve, Krishna S Kalluri, Elise L Minto, Jason Patterson, Linying Zhang, George Hripcsak, Gamze Gürsoy, Noémie Elhadad, et al. Cehr-gpt: Generating electronic health records with chronological patient timelines. arXiv preprint arXiv:2402.04400 , 2024. Judea Pearl. Causality . Cambridge university press, 2009. Chao Qu, Xiaoyu Tan, Siqiao Xue, Xiaoming Shi, James Zhang, and Hongyuan Mei. Bellman meets hawkes: Model-based reinforcement learning via temporal point processes. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 37, pp. 9543–9551, 2023. Alec Radford, Karthik Narasimhan, Tim Salimans, Ilya Sutskever, et al. Improving language understanding by generative pre-training. 2018. Rajesh Ranganath, Adler Perotte, Noémie Elhadad, and David Blei. Deep survival analysis. In 
+
+Machine Learning for Healthcare Conference , pp. 101–114. PMLR, 2016. Pawel Renc, Yugang Jia, Anthony E Samir, Jaroslaw Was, Quanzheng Li, David W Bates, and Arkadiusz Sitek. Zero shot health trajectory prediction using transformer. NPJ Digital Medicine , 7 (1):256, 2024. Alexander Rives, Joshua Meier, Tom Sercu, Siddharth Goyal, Zeming Lin, Jason Liu, Demi Guo, Myle Ott, C Lawrence Zitnick, Jerry Ma, et al. Biological structure and function emerge from scaling unsupervised learning to 250 million protein sequences. Proceedings of the National Academy of Sciences , 118(15):e2016239118, 2021. Kjetil Røysland. A martingale approach to continuous-time marginal structural models. Bernoulli ,17(3):895 – 915, 2011. Kjetil Røysland, Paal Ryalen, Mari Nygaard, and Vanessa Didelez. Graphical criteria for the identification of marginal causal effects in continuous-time survival and event-history analyses. 
+
+arXiv preprint arXiv:2202.02311 , 2022. Helene C Rytgaard, Thomas A Gerds, and Mark J van der Laan. Continuous-time targeted minimum loss-based estimation of intervention-specific mean outcomes. The Annals of Statistics , 50(5): 2469–2491, 2022. 13 Peter Schulam and Suchi Saria. Reliable decision support using counterfactual models. Advances in neural information processing systems , 30, 2017. Nabeel Seedat, Fergus Imrie, Alexis Bellot, Zhaozhi Qian, and Mihaela van der Schaar. Continuous-time modeling of counterfactual outcomes using neural controlled differential equations. arXiv preprint arXiv:2206.08311 , 2022. Oleksandr Shchur, Marin Biloš, and Stephan Günnemann. Intensity-free learning of temporal point processes. arXiv preprint arXiv:1909.12127 , 2019. Oleksandr Shchur, Ali Caner Türkmen, Tim Januschowski, and Stephan Günnemann. Neural temporal point processes: A review. arXiv preprint arXiv:2104.03528 , 2021. Artem Shmatko, Alexander Wolfgang Jung, Kumar Gaurav, Søren Brunak, Laust Hvas Mortensen, Ewan Birney, Tom Fitzgerald, and Moritz Gerstung. Learning the natural history of human disease with generative transformers. Nature , 647(8088):248–256, 2025. Ziyang Song, Qingcheng Lu, He Zhu, David Buckeridge, and Yue Li. Trajgpt: Irregular time-series representation learning for health trajectory analysis. arXiv preprint arXiv:2410.02133 , 2024. Ethan Steinberg, Ken Jung, Jason A Fries, Conor K Corbin, Stephen R Pfohl, and Nigam H Shah. Language models are an effective representation learning technique for electronic health record data. Journal of biomedical informatics , 113:103637, 2021. Ethan Steinberg, Jason Fries, Yizhe Xu, and Nigam Shah. Motor: a time-to-event foundation model for structured medical records. arXiv preprint arXiv:2301.03150 , 2023. Sindhu Tipirneni and Chandan K Reddy. Self-supervised transformer for sparse and irregularly sampled multivariate clinical time-series. ACM Transactions on Knowledge Discovery from Data (TKDD) , 16(6):1–17, 2022. Anastasios Tsiatis. A nonidentifiability aspect of the problem of competing risks. Proceedings of the National Academy of Sciences , 72(1):20–22, 1975. Masatoshi Uehara, Chengchun Shi, and Nathan Kallus. A review of off-policy evaluation in rein-forcement learning. Statistical Science , 2025. Utkarsh Upadhyay, Abir De, and Manuel Gomez Rodriguez. Deep reinforcement learning of marked temporal point processes. Advances in neural information processing systems , 31, 2018. Wouter AC van Amsterdam, Pim A de Jong, Joost JC Verhoeff, Tim Leiner, and Rajesh Ran-ganath. Decision making in cancer: Causal questions require causal answers. arXiv preprint arXiv:2209.07397 , 2022. Toon Vanderschueren, Alicia Curth, Wouter Verbeke, and Mihaela van der Schaar. Accounting for informative sampling when learning to forecast treatment outcomes over time. arXiv preprint arXiv:2306.04255 , 2023. Yoav Wald, Mark Goldstein, Yonathan Efroni, Wouter AC van Amsterdam, and Rajesh Ranganath. Time after time: Scalable effect estimation for interventions on when and what to do. In The Thirteenth International Conference on Learning Representations , 2025. Zhichao Yang, Avijit Mitra, Weisong Liu, Dan Berlowitz, and Hong Yu. Transformehr: transformer-based encoder-decoder generative model to enhance prediction of disease outcomes using electronic health records. Nature communications , 14(1):7857, 2023. Tianhe Yu, Garrett Thomas, Lantao Yu, Stefano Ermon, James Y Zou, Sergey Levine, Chelsea Finn, and Tengyu Ma. Mopo: Model-based offline policy optimization. Advances in Neural Information Processing Systems , 33:14129–14142, 2020. 14 Table 2: Summary of notation used throughout the paper and appendix. 
+
+Symbol Description 
+
+Sets and spaces 
+
+E Set of event types 
+
+E = E ∪ { END } Event types including sequence-end token 
+
+T Time set; continuous [0 , T ] or finite (discretized/binned) 
+
+T = T ∪ {∞} Extended time set 
+
+Sequences and histories 
+
+H = {(tk, e k)}nk=1 Observed trajectory of events 
+
+Ht = {(tk, e k) ∈ H : tk ≤ t} History up to time t.
+
+HJ Restriction of H to event types J ⊆ E Hu History of unobserved events in U
+
+Distributions and densities 
+
+P Observational distribution over event sequences 
+
+˜P Interventional distribution 
+
+qe(Te | H t) Latent timing distribution for event type e
+
+˜qa(Ta | H t) Interventional timing distribution for event aq(Enext | T E ) Tie-breaking / next-event selection distribution 
+
+λe(t | H t) Intensity (hazard) of event e at time tFe[t | H t] CDF of Te given history Ht
+
+Random variables and vectors 
+
+(Tnext , E next ) Time and type of the next event 
+
+Te Latent clock / timing variable for event type e
+
+T E = [ T1, . . . , T |E| ] Vector of latent times for all event types 
+
+tE = [ t1, . . . , t |E| ] Realization of T E
+
+Special distributions (used in proofs) 
+
+PtE Point-mass CEM distribution concentrated on tE (discrete T )
+
+PSϵ(tE ) Uniform CEM distribution on ϵ-ball around tE (continuous T )
+
+Sϵ(tE ) ϵ-ball {t′E | t′ 
+
+> e
+
+∈ (te−ϵ, t e+ϵ) ∀e}
+
+Ordering and unobserved events 
+
+≺ Total ordering over event types in E
+
+arg min ≺ Arg-min with tie-breaking by ≺U Set of unobserved event types 
+
+## A Preliminaries and Notation 
+
+A summary of notation used throughout the main paper is given in table 2. We consider multivariate temporal point processes (Daley & Vere-Jones, 2003; Andersen et al., 2012) in two settings: • Discrete time. T is categorical. For simplicity of exposition it is T = {0, 1, . . . , T } or T =
+
+{1, . . . , T }. Time intervals may take values in T , and P (Tnext , E next ) is supported on E × T ∪ 
+
+(END , ∞). This means P  
+
+> t∈T ,e ∈E
+
+P (Tnext , E next ) ≤ 1. For CEMs in discrete time, we have that q(Enext = END | T E = tE ) = 1 if and only if min e te = ∞. This follows from the axioms we discuss later, see lemma B.1. • No-concurrent-events. This is the setting discussed in section 4.1 of the main paper. These are processes in continuous time, where time intervals between events take values in [0 , ∞) (see e.g. 15 (Andersen et al., 2012) section II.4 for definitions and eq. 2.4.7 for the intensity and section II.7 for the likelihood), and a single event can occur at a certain time. When Ne(t) is the random variable that counts how many events of type e occur until time t, and N (t) := P 
+
+> e
+
+Ne(t), then this condition is given by lim h↓0[N (t + h) − N (t)] ∈ { 0, 1} for all t. Here, our convention for ending the sequence is when an event of type END occurs. To match the formalism of the discrete time case, we may push-forward the distribution to assign events of type END time ∞.We will use distributions of the form PtE for discrete time or PSϵ(tE ) for continuous time, which place all mass on a certain assignment tE or uniformly over an ϵ-ball around it respectively. 
+
+Definition A.1. Let tE ∈ T |E| , where tE = [ t1, . . . , t |E| ]. When T is a finite set, we denote by PtE
+
+the distribution under eq. (1) where qe(Te = te) = 1 ∀e ∈ E . When T = [0 , T ] we denote PSϵ(tE )
+
+as the uniform distribution on Sϵ(tE ) = {t′E | t′ 
+
+> e
+
+∈ (te − ϵ, t e + ϵ)}.For these distributions, PtE (Enext = e, T next = t) = p(e | T E = tE ), which we write as p(e | tE )
+
+for short. 
+
+## B Proofs and Discussions 
+
+In this section of the appendix we prove the formal claims in the main paper, and some additional ones to complement a discussion on the details in implementing CEMs and the motivation behind them. 
+
+B.1 Proofs of axiomatic characterizations 
+
+We begin by proving the axiomatic characterization of q(Enext | T E ) to choose a minimal time. The axioms are repeated here for convenience. 
+
+Axiom 4.1. For the causal model defined in eq. (1) with T as a finite set, let the CDFs of qe(Te | H t)
+
+be denoted by Fe[te | H t; θ] := qe(Te < t e | H t). Let a ∈ E and the corresponding interventional distributions of the form ˜P (· | H t) = P (· | do (˜ qa(Ta | H t))) . For any choice of {qe}e∈E and an intervention ˜qa, consider the following axioms: a. (No backward effect) If ˜Fa[s | H t] = Fa[s | H t] for all t ≤ s ≤ t + ∆ where ∆ > 0, then 
+
+P (Enext = e, T next = s) = ˜P (Enext = e, T next = s) for all e ∈ E and t ≤ s < t + ∆ .b. (Expressivity) Any distribution P (Enext , T next |H t) supported on E × T ∪ (END , ∞), can be realized by some {qe}e∈E where qe(∞|H t) > 0 for every e ∈ E with P (Enext = e | H t) = 0 .
+
+Lemma B.1. A model that satisfies expressivity (axiom 4.1(b)) must satisfy q(Enext = e′ | T E =
+
+tE ) = 0 if te′ = ∞, and q(Enext = END | T E = tE ) = 1 if and only if min e te = ∞.Proof. To express P (Enext = END | H t) = 1 , the axiom says we must have qe(∞ | H t) > 0
+
+for all e ∈ E . Furthermore, because END is the only event that can occur next, we must have 
+
+q(END | tE ) = 1 for any tE where q(T E = tE | H t) > 0. That is because otherwise there is some e ∈ E such that q(e | tE ) > 0, and consequently P (Enext = e) ≥ q(tE | H t)q(e | tE ) > 0.Letting t∗E = [ ∞, . . . , ∞], we indeed have q(T E = t∗E | H t) = Q 
+
+> e∈E
+
+qe(∞ | H t) > 0 and therefore 
+
+q(END | t∗E ) = 1 .Now, let t∗E such that min e t∗ 
+
+> e
+
+< ∞, and F = {e ∈ E : t∗ 
+
+> e
+
+< ∞} . We need to show that under the axiom, q(e ∈ F | t∗E ) = 1 . We let P be any distribution such that P (Enext ∈ F | H t) = 1 with full support, i.e. P (e, s | H t) > 0 for any e ∈ F and s ∈ T .1. The distribution must be realized by some {qe}e∈E , where qe(t∗ 
+
+> e
+
+) > 0 for all e ∈ E . That is because qe′ (∞) > 0 for e′ /∈ F from the axiom, and also qe(t∗ 
+
+> e
+
+) > 0 for e ∈ F due to the full support of P .2. Then we have that for e′ /∈ F ,
+
+0 = P (Enext = e′) = X 
+
+> tE∈(T ∪∞ )|E|
+
+q(e′ | tE ) · Y
+
+> e∈E
+
+qe(te) ≥ q(e′ | t∗E ) · Y
+
+> e∈E
+
+qe(t∗ 
+
+> e
+
+).
+
+16 Because from the previous item we have that Q 
+
+> e∈E
+
+qe(t∗ 
+
+> e
+
+) > 0, we conclude that q(e′ | t∗E ) = 0.For the continuous case, the same proof holds by replacing P (T E = tE ) > 0 with a requirement for positive measure on neighborhoods of tF (i.e. the vectors restricted to coordinates e ∈ F for which 
+
+te < T , and are still ∞ at e / ∈ F ). The conclusion then holds for almost every tE .
+
+Lemma 4.1. For the causal model in eq. (1) to satisfy axiom 4.1 for all settings of {qe}e∈E and interventions ˜qa for any a ∈ E , it must satisfy q(Enext = e | T E = tE ) = 0 ∀e / ∈ arg min e′ te′ .Proof. Consider PtE for any tE ∈ T |E| , assume tmin := min e te < ∞ and let Emin = arg min e te.Let a / ∈ E min , for an intervention that replaces qa with ˜qa(Ta | H t) = 1[Ta = ∞], we have that under ˜P ,
+
+q(e | ˜tE ) = ˜P (Tnext = te, E next = e) (a)
+
+= P (Tnext = te, E next = e) = q(e | tE ) ∀e ∈ E min .
+
+The first and third equalities hold because ˜P = P˜tE and P = PtE are of the form in definition A.1. The second equality is due to No effect on past , axiom (a), because the intervention only changed 
+
+Fa[s] for s > t a > t e and thus ˜Fa[s | H t] = Fa[s | H t] ∀ta ≥ te + 1 ≥ s ≥ t.Repeating this for all a / ∈ E min one after the other, we obtain the vector 
+
+˜tE =
+
+te e ∈ E min 
+
+∞ e / ∈ E min .
+
+Following the same argument drawn above, we get that q(e | ˜tE ) = q(e | tE ) ∀e ∈ E min . It also holds from lemma B.1 that q(e′ | ˜tE ) = 0 ∀e′ ∈ E ∪ END \ E min . We conclude that P 
+
+> e∈E min
+
+q(e | tE ) = 
+
+P 
+
+> e∈E min
+
+q(e | ˜tE ) = 1 , and therefore q(e′ | tE ) = 0 ∀e′ /∈ E min , which proves the claim. For the continuous case, given that min e te < T and min e / ∈E min te − tmin > 0 (otherwise the claim is trivial), let tE and 0 < ϵ < |E| −1 min e / ∈E min te − tmin . Define the set Sϵ(tE ) = {t′E |t′ 
+
+> e
+
+∈ [te, t e + ϵ]}
+
+and consider an intervention ˜qa that places all mass of the distribution at times later than T , which we defined by convention to be equivalent to ∞ (here again a / ∈ E min ). Take a distribution PSϵ(tE )
+
+uniform over Sϵ(tE ), so it holds that 
+
+q(e | t′E ∈ Sϵ(tE )) = PSϵ(tE )(e, t ∈ [tmin − ϵ, t min + ϵ]) = ˜P (e, t ∈ [tmin − ϵ, t min + ϵ]) = q(e | t′E ∈ ˜Sϵ(tE )) ∀e ∈ E min ,
+
+where ˜Sϵ = {t′E | t′ 
+
+> e
+
+∈ [te − ϵ, t e + ϵ] e̸ = a, t ′ 
+
+> a
+
+> T }. We also have that q(a | t′E ∈ ˜Sϵ(tE )) = 0 
+
+because Ta > T under ˜Sϵ. Repeating for all a / ∈ E min , the equation above still holds because 
+
+|E| · ϵ < min e / ∈E min and therefore the intervention only affects time larger than tmin + ϵ. This means that all mass of q(e | t′E ∈ Sϵ(tE )) must be concentrated on the minimizers of tE . Because this holds for all ϵ, we conclude that the mass must be concentrated on the minimizers for any epsilon ball around tE , meaning q(Enext = e | T E = tE ) = 0 for all but a measure zero of time assignments. 
+
+B.2 Expressivity and Correspondence with Intensities in the No-concurrent-events Setting 
+
+For multivariate counting processes, their intensities determine the likelihood and distribution of events (Andersen et al., 2012, Chapter II.7). Under our simplifying regularity assumptions, the intensities are defined by λe(t | H t) = lim h↓0[Ne(t + h) − Ne(t) = 1 | H t]. In the main paper, we claim that CEMs can express any joint distribution and that interventions in this representation are equivalent to interventions on intensities. These statements follow from lemma B.2 below. Given the intensities {λe}e∈E of a process, it constructs a competing events representation with the same likelihood, which proves the expressivity claim. Then given a CEM {qe}e∈E , we prove an expression of intensity λe(t | H t−) as a functional of qe. The conclusion from this is that an intervention with 
+
+˜qa results in a distribution ˜P whose intensities λe for e̸ = a must be identical before and after the intervention. 
+
+Lemma B.2. Let T = R+ and consider the distributions P (Tnext , E next | H t) such that for all 
+
+e ∈ E , P (Tnext , E next = e | H t) is absolutely continuous w.r.t the Lebesgue measure. There is a one-to-one correspondence between competing event representations {qe}e∈E where the distributions are absolutely continuous w.r.t the Lebesgue measure, and the next event distributions P (Enext , T next ).
+
+17 Proof. We will show that CEMs are able to express any regular process, and that for a process expressed by a CEM the intensity λe is a function only of qe and not other latent time distributions. The statement follows from the following steps: • All processes can be expressed as a CEM: Let P be a regular process and {λe}e∈E its intensities, then taking 
+
+qe(Te = s | H t) = λe(s | H t, Hs = Ht) exp 
+
+
+
+−
+
+Z st
+
+λe(u | H t, Hu = Ht)du 
+
+
+
+,
+
+we get that the probability density for type e jumping at time s, while all the others jumping after that is 
+
+q(Tnext = t, E next = e | H t) = qe(s | H t) Y 
+
+> e′̸=e
+
+1 − Fe′ [s | H t]= λe(s | H t, Hs) exp 
+
+
+
+−
+
+Z st
+
+λe(u | H t, Hu = Ht)du 
+
+Y 
+
+> e′̸=e
+
+exp 
+
+
+
+−
+
+Z st
+
+λe′ (u | H t, Hu = Ht)du 
+
+
+
+= λe(s | H t) exp 
+
+
+
+−
+
+Z st
+
+λ•(u | H t)du 
+
+
+
+.
+
+Here we used λ• to denote P 
+
+> e′∈E
+
+λe′ . This coincides with the expression for the density of a regular process (Daley & Vere-Jones, 2003, Eq. (7.3.5)). • Semantics of interventions. We have a CEM {qe}e∈E that induces the process P and an interven-tion that replaces qa with ˜qa to obtain ˜P . We will use Q for the joint distribution of a CEM over 
+
+T1, . . . , T |E| . If we denote the last jump time before t by s, then letting Ht− be the history up to time t (not including t), by definition of intensity 
+
+λe(t | H t−) = lim 
+
+> h→0
+
+1
+
+h P (Ne(t + h) − Ne(t) = 1 | H t−)= lim 
+
+> h→0
+
+1
+
+hQ(Te ∈ [t, t + h], T 1 ≥ t, T 2 ≥ t, . . . , T |E| ≥ t | H s)
+
+Q(T1 ≥ t, T 2 ≥ t, . . . , T |E| ≥ t | H s)= − ∂ log Q(T1 ≥ t1, T 2 ≥ 2, . . . , T |E| ≥ t|E| | H s)
+
+∂t e t1=... =t|E| =t
+
+= − ∂ log Q 
+
+> e′∈E
+
+Qe′ (Te′ ≥ te | H s)
+
+∂t e t1=... =t|E| =t
+
+= − ∂ log Qe(Te ≥ te | H s)
+
+∂t e te=t
+
+(B.1) Since Qe(Te) is only a function of qe and not qa for any e̸ = a, we conclude that an intervention on qa cannot change any λe for e̸ = a.
+
+B.3 Discussion and claims on discrete time and concurrent events 
+
+From this point forward, we focus our claims on discretized timelines where T is categorical. Here, it is also helpful to distinguish between settings with concurrent events and without them. 
+
+B.3.1 Discrete time without concurrent events 
+
+In this case we consider for simplicity T = {1, 2, . . . , T }, i.e. there is no time 0 which marks concurrency. Considering CEMs in this setting, the main difference from the absolutely continuous case is that there is a strictly positive probability that the minimizer of T E is non-unique. This means that q(Enext | T E ) must determine how to break ties between minimizers. We make two claims on this: 18 1. Consider interventions P (· | do (˜ qa(Ta | H t))) on a ∈ E . There is no single tie-breaking strategy under which interventions on each a ∈ E have an intuitive meaning. 2. For a specific a ∈ E , under a tie-breaking strategy where a is never chosen when it is tied for the minimum time, the interventions have intuitive semantics. Specifically, they are synonymous with interventions on the intensity λa and can express any such intervention. The requirement for tie-breaking strategies that change according to the intervened event motivates us to consider orderings ≺ . There are two ways to reason about this claim. The first does not appeal to intensities, the second takes interventions on intensities as the correct objects to mimic with competing event representations, and shows the equivalence between interventions in both representations. 
+
+Axiomatic claim. Consider adding the following to axiom 4.1. 
+
+Axiom B.1. [No instanteneous effect] If ˜Fa[s | H t] = Fa[s | H t] for all t ≤ s ≤ t0, then 
+
+P (Enext = e, T next = t0) = ˜P (Enext = e, T next = t0) for all e̸ = a.
+
+The axiom extends axiom 4.1(a) to postulate that the effect of a Ta intervention on the probabilities of other events e̸ = a cannot be instantaneous. That is, if we only change the distribution of a’s clock from time t0 forward, it does not affect the probability of other events occurring at t0 itself. Imagine that a corresponds to prescribing statins, and we ask what happens if no statins are given after t0 = 4 weeks (and up until then we prescribe them as in the observed distribution). So the probability of other events, e.g. MI, to occur exactly at 4 weeks should not change, because we “prevent" people from taking statins at time t0 and for that to make an effect on MI, we have to wait at least one time unit until t0 + 1 . That is, changing a’s clock at time t0 can only affect other events at time t0 + 1 . A similar assumption is also baked into most formulations of counting processes, when stating that intensities are predictable from the filtration Ht−, which in our notation means the history up until time t, t not included. Let us show that for axiom B.1 to hold, the action a must not be chosen when ta it is the non-unique minimizer of tE (or in other words, it should only be chosen when ta is the unique minimizer). Intuitively, the result holds because if an event a can win a tie, then increasing/decreasing qa(t0) will decrease/increase the probability of other events e that may lose to a under a tie at t0. If a cannot win a tie, then such a change cannot happen. 
+
+Lemma B.3. Under the causal model in eq. (1) where T is categorical, it holds that: 1. A distribution that satisfies axiom 4.1 and axiom B.1 for interventions on a specific a ∈ E ,the distribution q(Enext | T E ) must satisfy q(a | tE ) = 1[a = arg min e′ te′ ].2. There is no single distribution q(Enext | T E ) that satisfies axiom 4.1 and axiom B.1 for interventions ˜qe on all e ∈ E , i.e. not on a specific a ∈ E (and choices of {qe}e∈E ). Proof. The second item, that says no single distribution q(Enext | T E ) satisfies the axioms for interventions on all e ∈ E , is an immediate consequence of the first item. This is because if tE has non-unique minimizers, say e1, e 2, then to have the interventions on both e1, e 2 satisfy the axioms, the first item says that both must lose the competition (i.e. have probability 0 of being chosen in 
+
+q(Enext = e | T E = tE ) = 0 for e ∈ { e1, e 2}). But then no event can win and q(Enext | T E = tE )
+
+is not a distribution. Let’s prove the first item. Lemma 4.1 tells us that to satisfy axiom 4.1, the distribution must give P  
+
+> e∈arg min te
+
+q(e | tE ) = 1 
+
+for any tE that has an entry smaller than ∞. Specifically, if a / ∈ arg min e te then q(a | tE ) = 0 , and if a = arg min e te (i.e. it is the unique minimizer) then q(a | tE ) = 1 . It is left to show for the case where a is a non-unique minimizer — let ˜tE such that |arg min e ˜te| > 1 ⇒ q(a | ˜tE ) = 0 .To this end, let ˜tE be a vector of times that satisfy this. Take any ˜ta < t a (note that such ta must exist because ˜ta is minimal and ˜tE has entries smaller than ∞) and construct tE such that 
+
+te =
+
+˜te e̸ = ata e = a. 
+
+For tE denote tmin = min e te and note that a / ∈ arg min e te. Considering the distribution PtE and intervention ˜qa(Ta) = 1[Ta = min e te]. That is, the intervention shifts PtE to P˜tE . Then from No 
+
+19 instantaneous effect , we get 
+
+q(e | ˜tE ) = ˜P (Enext = e, T next = tmin ) (axiom B. 1) 
+
+=
+
+PtE (Enext = e, T next = tmin ) = q(e | tE ) ∀e ∈ arg min  
+
+> e
+
+te,
+
+where the use of the axiom is valid because Fa[s | H t] = ˜Fa[s | H t] for t ≤ s ≤ tmin . As a consequence we get that P  
+
+> e∈arg min e˜te
+
+q(e | ˜tE ) = 1 , and because a / ∈ arg min e te, we conclude that q(a | ˜tE ) = 0 as we claimed. 
+
+Equivalence to interventions on intensities. The second method to see that no single tie-breaking technique results is a causal model that satisfies all the axioms for all interventions, is through the relation between interventions on intensities and interventions on latent times. Intensities in discrete time are defined by λe(tnext ) = P (tnext , e )/P (Tnext ≥ tnext ), and we will call the representation {λe}e∈E the intensity based representation of P (Tnext , E next ). In continuous time, it is common to define interventions on time as replacing λe → ˜λe, and we can discuss such interventions in discrete time as well. 
+
+Note: We can view this as a process where λ(t + 1 | H t) is a distribution over what happens at time 
+
+t + 1 , conditioned on history up until time t. The components of this distribution are λe(t + 1 | H t)
+
+and there is an added event ∅ that means nothing happened at time t + 1 . The distributions λe(s | H t)
+
+for s > t + 1 are again the distributions on what happens at time s, but conditioned that the event ∅
+
+occurred at all previous times t < u < s . Then the intervention on λe for e̸ = ∅ shifts mass between 
+
+e and ∅.Seeing that interventions in competing events representations qa → ˜qa and in intensity based representations λa → ˜λa are both supposed to describe interventions on time, then we should expect some equivalence between them. Given an intensity based representation λ and an intervention ˜λ
+
+where λe = ˜λe ∀e̸ = a, we expect there will be two competing event representations q, ˜q where: 
+
+(i) q, λ represent the same joint distribution P (Tnext , E next ) and likewise ˜q, ˜λ represent the same 
+
+˜P (Tnext , E next ); (ii) qe = ˜ qe ∀e̸ = a. Similarly to our claims with the no-instantaneous-effect axiom, we show that q(Enext | T E ) needs to be adjusted, according to the event e ∈ E that we intervene on. We also show that once we set this distribution so that the intervened event a ∈ E never wins a tie, then any intervention on qa corresponds to a intervention on λa and any intervention on λa has an equivalent intervention in a competing-event-representation (specifically, we will take an ordering, see section 4.2, and prove this for orderings where a is last). First, the following lemma gives a counterexample showing that the tie-breaking strategy 
+
+q(Enext | T E ) has to be adjusted to the intervened event a.
+
+Lemma B.4. There exists a joint distribution P (Tnext , E next ) with derived intensities λe, such that for any tie-breaking strategy ptie and CEM that induce the distribution P , interventions on qa do not coincide with interventions on λa.Proof. Consider |T | = 1 and E = {1, 2} and let {qe}e∈E be a CEM where 
+
+t = 1 t = ∞
+
+q1 α 1 − αq2 β 1 − β
+
+Note that here a tie breaking strategy can be fully represented by a scalar γ := q(Enext = 1 | T E =[1 , 1]) and then the induced joint distribution P (Enext , T next ) is 
+
+P (Enext , T next ) = Enext 
+
+Tnext t = 1 1 α(1 − β) + γαβ 
+
+2 β(1 − α) + (1 − γ)αβ 
+
+(B.2) It is easily verified that the probability of no event occurring is (1 − α)(1 − β). In this simple case of a single time slot, the intensity exactly equals the joint probability, i.e. λe(1) = P (e, 1) . Assume 20 w.l.o.g that α, β > 0 and consider the intervention on q that replaces α by α/ 2, and the one that replaces β with β/ 2. The joint distributions they induce are: 
+
+˜P 1(Enext , T next ) = Enext 
+
+Tnext t = 1 1 α/ 2(1 − β) + γαβ/ 22 β(1 − α/ 2) + (1 − γ)αβ/ 2
+
+(B.3) 
+
+˜P 2(Enext , T next ) = Enext 
+
+Tnext t = 1 1 α(1 − β/ 2) + γαβ/ 22 β/ 2(1 − α) + (1 − γ)αβ/ 2
+
+(B.4) Since the first intervention only changes q1 and the second changes q2, we would like the second row of B.3 to equal the second row in B.2. Likewise the first row of B.4 should equal the first row of B.2. These desired properties are expressed by the following two equations being satisfied, 
+
+β(1 − α/ 2) + (1 − γ)αβ/ 2 = β(1 − α) + (1 − γ)αβ α(1 − β/ 2) + γαβ/ 2 = α(1 − β) + γαβ 
+
+Moving terms that include γ to the left hand-side in both equations gives us the following system, 
+
+γαβ/ 2 = 0 
+
+−γαβ/ 2 = −αβ/ 2
+
+Since α, β are non-zero positive numbers, we see that the first equation requires γ = 0 (i.e. event 
+
+2 always wins) and the second requires γ = 1 , hence there is no CEM where interventions on qe
+
+coincide with those on λe.The requirement for γ = 0 or γ = 1 at the end of the above proof hints at the requirement for the intervened event to always lose a tie. In the next result, under the notation of orderings that we introduce in section 4.2 of the main paper, it is shown that when tie-breaking satisfies this requirement, the expected correspondence between intensities and competing events holds indeed. The result is built up of 3 short claims, the last of which being theorem 5.1 from the main paper, which shows the equivalence of interventions in both representations as discussed above. 
+
+Lemma B.5. Let (q, λ ) and (˜ q, ˜λ) be representations of a distribution over the next time and event, before and after an intervention on qa respectively. Further assume that ties in q, ˜q are broken using an ordering ≻, then λe = ˜λe ∀e ≺ a.Proof. Let e ≺ a and t ∈ T , transforming q to a joint probability P (Enext , T next ) we get that 
+
+P (e, t ) = qe(t) Y
+
+> e′≺e
+
+ X
+
+> k≥t+1
+
+qe′ (k)
+
+ Y
+
+> e≺e′
+
+X
+
+> k≥t
+
+q˜e(k)
+
+ ,
+
+while the survivor function S(t) is simply the probability that all competing events jumped at time t
+
+or later, given by 
+
+S(t) = Y
+
+> e′∈E
+
+X
+
+> k≥t
+
+qe′ (k)
+
+
+
+Denoting by ˜P and ˜S the corresponding functions under ˜q, i.e. post-intervention on qa, we have that: 
+
+˜λe(t) = ˜P (e, t )˜S(t) =˜qe(t) Q
+
+> e′≺e
+
+hP 
+
+> k≥t+1
+
+˜qe′ (k)
+
+i Q
+
+> e≺e′
+
+hP 
+
+> k≥t
+
+˜qe′ (k)
+
+iQ
+
+> e′
+
+hP 
+
+> k≥t
+
+˜qe′ (k)
+
+i
+
+= ˜qe(t)
+
+P 
+
+> k≥t
+
+˜qe(t)
+
+Q
+
+> e′≺e
+
+hP 
+
+> k≥t+1
+
+˜qe′ (k)
+
+iQ
+
+> e′≺e
+
+hP 
+
+> k≥t
+
+˜qe′ (k)
+
+i ·
+
+Q
+
+> e≺e′
+
+hP 
+
+> k≥t
+
+˜qe′ (k)
+
+iQ
+
+> e≺e′
+
+hP 
+
+> k≥t
+
+˜qe′ (k)
+
+i
+
+21 = qe(t)
+
+P 
+
+> k≥t
+
+qe(t)
+
+Q
+
+> e′≺e
+
+hP 
+
+> k≥t+1
+
+qe′ (k)
+
+iQ
+
+> e′≺e
+
+hP 
+
+> k≥t
+
+qe′ (k)
+
+i ·
+
+Q
+
+> e≺e′
+
+hP 
+
+> k≥t
+
+qe′ (k)
+
+iQ
+
+> e≺e′
+
+hP 
+
+> k≥t
+
+qe′ (k)
+
+i
+
+=
+
+qe(t) Q
+
+> e′≺e
+
+hP 
+
+> k≥t+1
+
+qe′ (k)
+
+i Q
+
+> e≺e′
+
+hP 
+
+> k≥t
+
+qe′ (k)
+
+iQ
+
+> e′
+
+hP 
+
+> k≥t
+
+qe′ (k)
+
+i = λe(t)
+
+The third line, where we replace ˜q by q holds because the right item in the multiplication equals 1
+
+and we write it with densities q instead of ˜q, while the left item in the multiplication only contains ˜qe′
+
+where e′ ≺ e, i.e. these types e′ precede the intervened process since e′ ≺ e ≺ a and thus e′̸ = a and 
+
+˜qe′ = qe′ . The above equality proves our claim, and we also see that for e ≻ a the expression would include the ratio P 
+
+> k≥t+1
+
+˜qa(k)/ P 
+
+> k≥t
+
+˜qa(k), which changes under an intervention on qa, hence these intensities are not invariant to the intervention. 
+
+Lemma B.6. Let (q, λ ) be a representation of a distribution over the next time and event, assume ties in q are broken using an ordering ≻ and that e is last in the ordering. Then we have 
+
+λa(t) = 
+
+1 − X
+
+> e̸=a
+
+λa(t)
+
+ qa(t)
+
+P 
+
+> t′≥t
+
+qa(t′) . (B.5) 
+
+Proof. Since a is last in the ordering, we have the following equality: 
+
+λa(t) = P (a, t )
+
+S(t) =
+
+qa(t) Q
+
+> e̸=a
+
+hP 
+
+> k≥t+1
+
+qe(k)
+
+iQ
+
+> e∈E
+
+hP 
+
+> k≥t
+
+qe(k)
+
+i (B.6) 
+
+= qa(t)
+
+P 
+
+> k≥t
+
+qa(k) ·
+
+Q
+
+> e̸=a
+
+hP 
+
+> k≥t+1
+
+qe(k)
+
+iQ
+
+> e̸=a
+
+hP 
+
+> k≥t
+
+qe(k)
+
+i .
+
+Now we will show that the right item in the resulting multiplication is equal to 1 − P 
+
+> e̸=a
+
+λe(t).Begin with 
+
+1 − X
+
+> e̸=a
+
+λe(t) = S(t) − P 
+
+> e̸=a
+
+P (e, t )
+
+S(t) (B.7) 
+
+=
+
+Q
+
+> e∈E
+
+P 
+
+> k≥t
+
+qe(k) − P 
+
+> e̸=a
+
+qe(t) Q
+
+> e′≺e
+
+hP 
+
+> k≥t+1
+
+qe′ (k)
+
+i Q
+
+> e≺e′
+
+hP 
+
+> k≥t
+
+qe′ (k)
+
+iQ
+
+> e∈E
+
+P 
+
+> k≥t
+
+qe(k)=
+
+Q
+
+> e̸=a
+
+P 
+
+> k≥t
+
+qe(k) − P 
+
+> e̸=a
+
+qe(t) Q
+
+> e′≺e
+
+hP 
+
+> k≥t+1
+
+qe′ (k)
+
+i Qe≺e′,e′̸ =a
+
+hP 
+
+> k≥t
+
+qe′ (k)
+
+iQ
+
+> e̸=a
+
+P 
+
+> k≥t
+
+qe(k) .
+
+In the first line we simply switch in the definition of λe(t) in terms of joint probabilities and the survival function. Then in second line we replace it with the latent time distributions. In the third line we pull out the items in the product where e = a, note that the equality is correct because e is last in the ordering and therefore the same expression, Q 
+
+> e≺e′
+
+[P 
+
+> k≥t
+
+qe′ (k)] , appears in all the products when e′ takes value a. It is left to show that the numerator above equals Q
+
+> e̸=a
+
+hP 
+
+> k≥t+1
+
+qe(k)
+
+i
+
+, then we will plug the entire expression into the one we derived for λa(t) in eq. (B.5) and conclude the proof. To this end let us assign notations to the event types that correspond to the ordering ≻, i.e. 
+
+e1 ≺ e2 . . . ≺ e|E|− 1.8 For any ordered set of events we have the following identity: 
+
+> |E|− 1
+
+Y
+
+> j=1
+
+X
+
+> k≥t
+
+qej (k) −
+
+> |E|− 1
+
+Y
+
+> j=1
+
+X
+
+> k≥t+1
+
+qej (k)        
+
+> 8Here we will have a=e|E| since we assumed eis last in the ordering, yet we omit it since we do not use ain the rest of the derivation.
+
+22 =
+
+qe1 (t) + X
+
+> k≥t+1
+
+qe1 (k)
+
+
+
+> |E|− 1
+
+Y
+
+> j=2
+
+X
+
+> k≥t
+
+qej (k) −
+
+> |E|− 1
+
+Y
+
+> j=1
+
+X
+
+> k≥t+1
+
+qej (k)= qe1 (t) ·
+
+> |E|− 1
+
+Y
+
+> j=2
+
+X
+
+> k≥t
+
+qej (k) −
+
+ X
+
+> k≥t+1
+
+qe1 (k)
+
+
+
+> |E|− 1
+
+Y
+
+> j=2
+
+X
+
+> k≥t
+
+qej (k) −
+
+> |E|− 1
+
+Y
+
+> j=2
+
+X
+
+> k≥t+1
+
+qej (k)
+
+ .
+
+The rightmost item in the expression is identical to the expression we began with, but with the starting index on the products raised to 2. Continuing by induction we get that 
+
+> |E|− 1
+
+Y
+
+> j=1
+
+X
+
+> k≥t
+
+qej (k) −
+
+> |E|− 1
+
+Y
+
+> j=1
+
+X
+
+> k≥t+1
+
+qej (k) = 
+
+> |E|− 1
+
+X
+
+> j=1
+
+qej (t)
+
+> j−1
+
+Y
+
+> l=1
+
+ X
+
+> k≥t+1
+
+qel (k)
+
+
+
+> |E|− 1
+
+Y
+
+> l=j+1
+
+X
+
+> k≥t
+
+qel (k)
+
+
+
+= X
+
+> e̸=a
+
+qe(t) Y
+
+> e′≺e
+
+ X
+
+> k≥t+1
+
+qe′ (k)
+
+ Y 
+
+> e≺e′,e′̸=a
+
+X
+
+> k≥t
+
+qe′ (k)
+
+
+
+Plugging this into eq. (B.7), we get 
+
+1 − X
+
+> e̸=a
+
+λe(t) = 
+
+Q
+
+> e̸=a
+
+hP 
+
+> k≥t+1
+
+qe(k)
+
+iQ
+
+> e̸=a
+
+hP 
+
+> k≥t
+
+qe(k)
+
+i ,
+
+and plugging this into eq. (B.6) completes the proof. 
+
+Theorem 5.1. Let λ and ˜λ be intensities that represent distributions over the next time and event, before and after an intervention on λa. There exists competing event models q, ˜q and ordering ≺
+
+under which the models induce the same distributions as λ, ˜λ respectively, and qe = ˜ qe ∀e̸ = a.Proof. Let ≻ be any ordering under which a is last. Note that because P 
+
+> e
+
+λe(t) ≤ 1 (due to the definition of intensities) we must have ˜λa(t) ≤ 1 − P 
+
+> e̸=a
+
+λe(t). In other words ˜λa(t) = 
+
+c ·
+
+
+
+1 − P 
+
+> e̸=a
+
+λe(t)
+
+
+
+for some c ∈ [0 , 1] . To conclude the proof, let us construct the transformation from λ to ˜λ.We initialize ˜qa = qa. For t = T . . . 1 do: • Take the value c ∈ [0 , 1] for which ˜λa(t) = c ·
+
+
+
+1 − P 
+
+> e̸=a
+
+λe(t)
+
+
+
+.• Update ˜qa(t′) ← (1 − c) · ˜qa(t′) for all t′ > t .• Update ˜qa(t) ← c · P 
+
+> t′≥t
+
+˜qa(t′).The construction only sets ˜qa and not ˜qe for any e̸ = a. Therefore from lemma B.5, the distribution defined by ˜q has intensities ˜λe = λe for all e̸ = a. It is also easy to see that at each step we set ˜q such that ˜qa(t)/ P 
+
+> t′≥t
+
+˜qa(t′) = c, for the appropriate c defined at that step. This relation is kept under the following iterations as we iterate backward in t = T . . . 1, since at the second step ˜qa(t′) are always multiplied by the same scalar for all t′ > t . From lemma B.6 this shows that the intensity of event a
+
+in the distribution defined by ˜q is indeed the desired ˜λa and concludes our proof. 
+
+B.3.2 Semantics of interventions under concurrent events 
+
+This section discusses the differences that arise between interventions on intensities and those on competing events, when applied to concurrent events. Under a naïve solution where qJ or λJ for each 
+
+J ⊆ E are added to account for concurrent events, the correspondence of the last section applies as it did there. For efficient implementation, we are interested in interventions when T = {0, 1, . . . , T },so tnext = 0 denotes concurrent events. 23 When there are concurrent events, intensities also require some tie-breaking-like mechanism, as the competing event representations do. That is because, as we mentioned in section 4.2, autore-gressive generation of the event J = {e′
+
+> 1
+
+, . . . , e ′
+
+> L
+
+} can be generated as (t, e ′
+
+> 1
+
+), (0 , e ′
+
+> 2
+
+), . . . , (0 , e ′
+
+> L
+
+) or equivalently as (t, e ′
+
+> σ(1)
+
+), (0 , e ′
+
+> σ(2)
+
+), . . . , (0 , e ′
+
+> σ(L)
+
+) for some permutation on [L]. So again we can consider an ordering, where one event is always generated first between the L items, or some more general stochastic mechanism. Let us start by considering an ordering based strategy like we do for competing events, where one event is always generated before the other. Intuitively, an intervention on timing should be interpreted as changing the probability that event e
+
+happens at time s, conditioned on nothing happening before time s. When we fully formalize this statement, there is an ambiguity with concurrent events: should we condition on any information about what happens at time s itself? Without concurrent events, there is no ambiguity, and λe(s) is exactly this quantity we wish to intervene on. qe(s) on the other hand, can be described as the probability that event e happens at time s, conditioned on no event e′̸ = e happening before time s and no events e′ ≺ e happening at time s itself. This differs from λe(s), in two ways: 1. qe(s) conditions on no event e′̸ = e happening before time s, whereas λe(s) also conditions on e itself not happening before time s. This changes the normalization of probabilities, so qe(•) is a distribution over time, while λ•(s) is a distribution over event types. This makes little difference for the semantics of interventions, but has some consequences for implementation when we model these quantities. 2. What matters when we interpret interventions on qe(s), is that it also conditions on e′ ≺ e
+
+not happening at time s itself. Notice that when e is last under ≺ then qe(s) conditions on no events e′̸ = e happening in time s itself. This meaning aligns with λe(s), which explains why theorem 5.1 holds and the construction uses the last event under ≺. We say the quantities align because λ•(s) is a distribution over events, which means the occurrence of one event is mutually exclusive from the other. qe(s) for e last under ≺, enforces this mutual exclusivity through conditioning, whereas for e′̸ = e this alignment does not happen. 
+
+Conclusion: When there are no concurrent events, conditioning on e′ ≺ e not happening at time s can result in unintuitive interventions when e is not last under ≺. Vice-versa, under concurrent events interventions on qe are more intuitive than those on λe, which do not condition on any information about what happens at time s. We illustrate this intuition with an example below. We will return to the conclusion after the examples. It is instructive to consider what happens with two events that are independent, for example, e1, e 2 are prescriptions for statins and prescriptions for antibiotics given for pneumonia (such as Amoxicillin) accordingly. Let us reiterate the example in lemma B.4, where we had T = {1} and write down the probability tables we had there. For a simple illustration, we’ll set arbitrary probabilities for e1, e 2,say 0.1 and 0.3 accordingly. First, the distribution in terms of intensities is equal to the joint probabilities: 
+
+λEnext (Tnext ) = P (Enext , T next ) = Enext 
+
+Tnext t = 1 1 0.12 0.3
+
+If we intervene and set ˜λe1 (1) = 0 .2, then as expected the probability of e2 does not change. 
+
+˜λEnext (Tnext ) = Enext 
+
+Tnext t = 1 1 0.22 0.3
+
+The extra 0.1 probability mass for e1 is reduced from the probability that nothing happens at the timestep t = 1 . Here, the “independence” of 2 events is their mutual exclusivity. Writing the pre-intervention distribution in its competing events representation, under the ordering 
+
+e1 ≺ e2 we get: 
+
+t = 1 t = ∞
+
+q1 0.1 0.9
+
+q2 0.3/(1 − 0.1) 0.7/(1 − 0.1) 
+
+,t = 1 t = ∞
+
+˜q1 0.2 0.8
+
+q2 0.3/(1 − 0.1) 0.7/(1 − 0.1) 
+
+24 Here, raising the probability of e1 to 0.2 also reduces the probability that e2 wins. The added probability mass is not reduced only from the probability that nothing happens, but also from e2. The corresponding joint probabilities are: 
+
+P (Enext , T next ) = Enext 
+
+Tnext t = 1 1 0.12 0.3
+
+, ˜P (Enext , T next ) = Enext 
+
+Tnext t = 1 1 0.22 4/15 
+
+.
+
+This is counterintuitive because if we think the two treatments are mechanistically independent, then raising the probability of one should not repress the other. In an autoregressive model, we might retrieve this lost probability mass by conditioning on the first event (which after intervention, will have more e1 events generated) and then perhaps generating e2 events in the next step. But the times of these e2 events will no longer be time 1 since we do not allow concurrent events. When concurrent events are allowed, the type of independence that intensities give is not necessarily the one we seek. Here, it is interesting to observe what happens under statistical independence between e1 and e2. Say that each treatment happens at time t = 1 as before with probabilities 0.1
+
+and 0.3, and they are independent, so they co-occur with probability 0.1 · 0.3 = 0 .03 . Under an intervention that raises the probability of e1 to 0.2, we expect the probability of {e1, e 2} occurring at t = 1 to be 0.2 · 0.3 = 0 .06 To generate the co-occuring event we may need two autoregressive steps. In the competing events representation with ordering e1 ≺ e2, the two distributions we need to specify are as follows: 
+
+t = 0 t = 1 t = ∞
+
+q1 0 0.1 0.9
+
+q2 0 0.3 0.7
+
+, q 2(0 | (1 , e 1)) = 0 .3
+
+The first distribution just assigns the probability of an event happening at time t = 1 , then if the first event was e1 then according to the ordering, e2 might be generated with it, and this is why we have to specify q2(T2 = 0 | (1 , e 1)) . These probabilities full specify the distribution of the first event. It is easy to calculate that the above probabilities indeed express the distribution of interest. Under the intervention on e1, the distributions change intuitively: 
+
+t = 0 t = 1 t = ∞
+
+˜q1 0 0.2 0.8
+
+q2 0 0.3 0.7
+
+, q 2(0 | (1 , e 1)) = 0 .3.
+
+The probability of co-occuring events is 0.2 · 0.3, while the probabilities for each event (either occurring alone or together with the other) are 0.2 and 0.3 respectively. Under the intensities representation, the probabilities do not change intuitively. As we mentioned earlier, with concurrent events an ordering for the intensity based representation is also needed. We assume again e1 is always generated before e2, it is easy to show that the intensities-based representation is 
+
+λEnext (Tnext ) = Enext 
+
+Tnext t = 0 t = 1 1 0 0.12 0 0.27 
+
+, λ e2 (T2 = 0 | (1 , e 1)) = 0 .3.
+
+Now, under intervention the intensities are 
+
+˜λEnext (Tnext ) = Enext 
+
+Tnext t = 0 t = 1 1 0 0.2
+
+2 0 0.27 
+
+, λ e2 (T2 = 0 | (1 , e 1)) = 0 .3.
+
+The probability that e2 occurs (either jointly with e1 or not) is 0.27 + 0 .2 · 0.3 = 0 .33 , so the intervention raised it from its original value of 0.3. Furthermore, the probability of a concurrent event 
+
+({e1, e 2}, 1) is 0.2 · 0.3 = 0 .06 . But the product of probabilities of both events is 0.2 · 0.33 ̸ = 0 .06 ,so the intervention on e2 both changed the probability of e1 and created a correlation between the occurrence of the two events. Both these consequences are not intuitive when we think about interventions on independent events. The underlying calculation here is that the intensity is obtained 25 when we divide the joint probability by the survival function S(t), so we in fact condition on no events happening beforehand. For the competing event type intervention (which is arguably more intuitive in this case), we should’ve set a different survival function for λ2, i.e. the probability that no event happened beforehand, and e1 did not jump at t = 1 . But if we do that, then λ•(t) will no longer be a distribution over events (with leftover probability that nothing happens). For example, it might sum to more than 1. Once this is not a distribution, it is also difficult to model it with standard autoregressive transformers. 
+
+Conclusion. When events are mutually exclusive in time, interventions on intensities act atomically as we expect: they do not shift probability mass to or from events that are not intervened. Interventions on competing event distributions coincide with intensity interventions only when the intervened event 
+
+a ∈ E never wins a tie. When concurrent events are allowed, intensities also require some convention on ordering since the events can be reordered within their concurrent time slot. Then intervening on the intensity representation results in unintuitive effects such as creating correlations between events that are statistically independent. That is, unless we modify the definition of the survival function, and in turn change the normalization properties of λ(t), which makes training a model based on such intensities difficult. For interventions on competing events, the position in the ordering determines whether the intervention creates an instantaneous effect (e.g. when it’s first in the ordering and axiom B.1 is not satisfied) vs. not creating it (when it’s last and the axiom is satisfied). 
+
+B.4 Transformations between representations 
+
+Since we may wish to be flexible about our assumptions on the instantaneous effects created by interventions, it is helpful to represent the same distribution under a different ordering. Given an ordering ≺, there is a simple transformation from any P (Tnext , E next ) to a competing events representation under ordering ≺. We show it below. 
+
+Lemma B.7. Let P (Tnext , E next ) and an ordering ≺. Assume w.l.o.g that e1 ≺ e2 ≺ . . . ≺ e|E| .Ordering all tuples (t, e j ) by time t, and then by j within each time, let (t∗, j ∗) be the first tuple for which P
+
+> t<t ∗
+
+P 
+
+> j
+
+P (t, e j ) P 
+
+> j≤j∗
+
+P (t∗, e j ) = 1 .1. There exists a competing events representation under ordering ≺ of P (Tnext , E next ).2. The representation qej (t) is unique for all entries where t < t ∗ or t = t∗ ∧ j ≤ j∗.
+
+In short, we can represent any joint distribution, and the representation is unique up to some entries 
+
+(t, e ) where P (t, e ) = 0 . The proof is straightforward and given below, and the conclusion from its proof is that the procedure in algorithm 1 converts a joint probability table P (Enext , T next ) to a competing events representation. As explained in the main paper, this is useful for switching representations at inference time. 
+
+Proof. As explained in the likelihood of CEMs, eq. (2), we say {qe}e∈E is a representation of P
+
+when it satisfies for all t < ∞ and ej ∈ E :
+
+P (Tnext = t, E next = ej ) = qej (t)
+
+> j−1
+
+Y
+
+> j′=1
+
+1 − X
+
+> k≤t
+
+qej′ (k)
+
+
+
+> |E|
+
+Y
+
+> j′=j+1
+
+"
+
+1 − X
+
+> k<t
+
+qej′ (k)
+
+#
+
+. (B.8) Here we took by convention when summing or multiplying on empty sets that for j = 1 the item 
+
+Qj−1
+
+> i=1
+
+h
+
+1 − P 
+
+> k≤t
+
+qej′ (k)
+
+i
+
+:= 1 ; for j = |E| that Q|E| 
+
+> i=j+1
+
+1 − P 
+
+> k<t
+
+qei (k) := 1 ; for t = 0 that 
+
+P 
+
+> k<t
+
+qei (k) := 0 .We will prove by induction on the order of t = 0 . . . T and within each t on the order of events 
+
+j = 1 . . . |E| . Our claims are that setting 
+
+qej (t) ← P (Tnext = t, E next = ej )
+
+Qj−1
+
+> i=1
+
+h
+
+1 − P 
+
+> k≤t
+
+qei (k)
+
+i Q|E| 
+
+> i=j+1
+
+h
+
+1 − P 
+
+> k<t
+
+qei (k)
+
+i , (B.9) sequentially on the order we set above, then: 26 • (a) 1 − P 
+
+> k≤t
+
+qej (k) > 0 for all t ≤ t∗ and j < j ∗ and (b) 1 − P 
+
+> k<t
+
+qej (k) > 0 for all 
+
+t < t ∗ and j ≥ j∗.• The obtained {qe}e∈E represents P when setting qe(∞) → 1 − PTt=0 qe(t) ∀e ∈ E , and it is unique up to t∗, j ∗ as described formally in our statement. The second claim is what we stated in the lemma, and therefore proving it concludes the proof. It is eas-ily obtained from the first claim, because under the first claim Qj−1
+
+> i=1
+
+h
+
+1 − P 
+
+> k≤t
+
+qei (k)
+
+i Q|E| 
+
+> i=j+1
+
+h
+
+1 −
+
+P 
+
+> k<t
+
+qei (k)
+
+i̸
+
+= 0 for t < t ∗ or t = t∗ ∧j < j ∗, which means eq. (B.8) uniquely determines qej (t) to the value assigned by eq. (B.9). For coordinates t, j that are iterated after t∗, j ∗ we have P (t, e j ) = 0 
+
+and eq. (B.9) indeed assigns qej (t) → 0 that satisfies eq. (B.8). Yet, it is not a unique valid assignment since the items Qj−1
+
+> j′=1
+
+h
+
+1 − P 
+
+> k≤t
+
+qej′ (k)
+
+i Q|E| 
+
+> j′=j+1
+
+h
+
+1 − P 
+
+> k<t
+
+qej′ (k)
+
+i
+
+in eq. (B.8) may be 0 and allow other values of qej (t).Hence, it is left to prove the first claim in the items above. For the base case where t = 0 , j = 1 : for condition (a) , if j∗ > 1 then 1 − P 
+
+> k≤0
+
+qe1 (k) = 1 − P (0 , e 1) > 0 and if j∗ = 0 then there are no j
+
+that satisfy j < j ∗ and the statement is trivially true. For condition (b) , our conventions for empty sets give P 
+
+> k<t
+
+qej (t) = P 
+
+> k< 0
+
+qe1 (0) = 0 which shows the condition holds. For the induction step, assume that the statement holds for coordinates earlier than t, j . We will show that: 
+
+1 − X
+
+> k≤t
+
+qej (t) = 1 − P
+
+> k<t
+
+P 
+
+> j′
+
+P (k, e j′ ) − P 
+
+> j′≤j
+
+P (t, e j′ )
+
+Qj−1
+
+> i=1
+
+h
+
+1 − P 
+
+> k≤t
+
+qei (k)
+
+i Q|E| 
+
+> i=j+1
+
+h
+
+1 − P 
+
+> k<t
+
+qei (k)
+
+i (B.10) Then the denominator is positive due to the inductive assumption, and the nominator is positive because (t, j ) comes before (t∗, j ∗) in our iterative order. Therefore the identity will complete our proof. To prove the identity we will once again use induction, where in the base case t = 0 , j = 1 it reduces to 1 − qe1 (0) = 1 − P (0 , e 1) which holds trivially. For the step, we have 
+
+1 − X
+
+> k≤t
+
+qej (t) = 1 − X
+
+> k<t
+
+qej (t) − qej (t)
+
+= 1 − X
+
+> k<t
+
+qej (t) − P (t, e j )
+
+Qj−1
+
+> i=1
+
+h
+
+1 − P 
+
+> k≤t
+
+qei (k)
+
+i Q|E| 
+
+> i=j+1
+
+h
+
+1 − P 
+
+> k<t
+
+qei (k)
+
+i
+
+=
+
+Qj−1
+
+> i=1
+
+h
+
+1 − P 
+
+> k≤t
+
+qei (k)
+
+i Q|E| 
+
+> i=j
+
+h
+
+1 − P 
+
+> k<t
+
+qei (k)
+
+i
+
+− P (t, e j )
+
+Qj−1
+
+> i=1
+
+h
+
+1 − P 
+
+> k≤t
+
+qei (k)
+
+i Q|E| 
+
+> i=j+1
+
+h
+
+1 − P 
+
+> k<t
+
+qei (k)
+
+i  
+
+> B. 10 w. j−1
+
+= 1 − P
+
+> k<t
+
+P 
+
+> j′
+
+P (k, e j′ ) − P 
+
+> j′≤j
+
+P (t, e j′ )
+
+Qj−1
+
+> i=1
+
+h
+
+1 − P 
+
+> k≤t
+
+qei (k)
+
+i Q|E| 
+
+> i=j+1
+
+h
+
+1 − P 
+
+> k<t
+
+qei (k)
+
+i .
+
+Here, the last equality is from the induction hypothesis taken w.r.t coordinate (t, j − 1) (or (t − 1, |E| )
+
+when j = 0 ), where we multiplied eq. (B.10) by the denominator of the right-hand-side. This proves eq. (B.10) for all tuples that arrive before (t∗, j ∗), and concludes our proof. 27 Algorithm 1 Conversion from joint distribution to CEM  
+
+> 1:
+
+Input: Joint distribution P (Tnext , E next ), Ordering e1 ≺ e2 ≺ . . . ≺ e|E|  
+
+> 2:
+
+for t = 0 , . . . , T do  
+
+> 3:
+
+for j = 1 , . . . , |E| do  
+
+> 4:
+
+qej (t) ← P (Tnext =t,E next =ej )
+
+> Qj−1
+> i=1
+
+h  
+
+> 1−P
+> k≤tqei(k)
+
+i Q|E| 
+
+> i=j+1
+
+h  
+
+> 1−P
+> k<t qei(k)
+
+i 
+
+> 5:
+
+for e ∈ E do  
+
+> 6:
+
+qe(∞) ← 1 − PTt=0 qe(t)
+
+B.5 Identifiability assumptions 
+
+Our identifiability assumption from the main paper was as follows. 
+
+Assumption 4.1. Let f (H) = f (Hy ) where y ∈ E is an outcome type. We assume the unob-served processes can be decomposed as U = [ u1, . . . , u l] such that for each ui, where we denote 
+
+U>i = [ ui+1 , . . . u l], it holds either that (i) qa(Ta | H t, Hui 
+
+> t
+
+, HU>i  
+
+> t
+
+) = qa(Ta | H t, HU>i  
+
+> t
+
+), or (ii) 
+
+qe(Te | H t, Hui 
+
+> t
+
+, HU>i  
+
+> t
+
+) = qe(Te | H t, HU>i  
+
+> t
+
+) for all e ∈ {E \ a} ∪ U >i .
+
+This assumption boils down to eliminability (Røysland et al., 2022), in the special case where N0 in their notation is set to E, i.e. all the observed events. This means we control for all the events that are recorded, and not only a subset of them. One could train a CEM only over a subset of the types 
+
+E, which induces a different identifiability assumption. Recall that when conditioning on Ht where 
+
+max (tk ,e k )∈H t tk < t , it should be read as conditioning on Tnext ≥ t as well. Written explicitly, 
+
+P (Tnext , E next | H t) = P (Tnext , E next | (t1, e 1), . . . , (tk, e k), T next ≥ t). For a distribution over the next time and type D(Tnext , E next ) supported on T × (E ∪U ), we denote the marginal distribution over T × E by D|E . That is, we marginalize over all the unobservable events that can happen between time t and the next observable event (tnext , e next ).
+
+D|E (Tnext = tnext , E next = enext | H t) := 
+
+> ∞
+
+X
+
+> k=0
+
+X 
+
+> (tu,eu)∈(U×T )k
+
+D(Tnext = t, E next = e | H tuk , HU 
+
+> tuk
+
+)
+
+> k−1
+
+Y
+
+> j=0
+
+D(Tnext = tuj+1 , E next = euj+1 | H tuj , HU 
+
+> tuj
+
+).
+
+A competing events representation of such a joint distribution is consisted of distributions 
+
+{q|E,e (Te | H t)}e∈E . It is guaranteed to exist due to lemma B.7, and it is also easy to see that if qe′ (Te′ | H t, HU 
+
+> t
+
+) = qe′ (Te′ | H t) in the full distribution D then setting q|E,e ′ := qe′ in a compet-ing events representation {q|E,e (Te | H t)}e∈E of D|E still gives a competing events representation of 
+
+D|E .With this notation, the observational distribution is P |E , whereas P is the complete distribution that includes unobserved event types U as well. The interventional distribution is ˜P , while the one that we use for estimation is gP |E . The claim is then as follows. 
+
+Lemma B.8. Under assumption 4.1 and overlap ( ˜P ≪ P ), we have E ˜P [f (Hy ) | H t] =
+
+EgP |E
+
+[f (Hy ) | H t].Proof. Note about ties: For simplicity, we omit the ordering ≺ since including it results in additional terms where the time argument changes between t′ and t′ + 1 for types that arrive before or after an event e. Instead we just write t′ for all survival terms in the likelihood, and items where this should be replaced with t′ + 1 should be understood from context. We assume that the causal model P uses some ordering ≺, and the intervention in ˜P respects that ordering (i.e. only qa is replaced, and not the tie breaking mechanism). When we marginalize over latent variables, the ordering among observed events is the one induced by the full ordering ≺.The estimand E ˜P [f (Hy ) | H t] can be broken down recursively using the law of total expectation, until the next observed event as follows (notice that the last event in a sequence is always an observed 28 one, so this decomposition is valid): 
+
+E
+
+> ˜P
+
+[f (Hy ) | H t] = X
+
+> (t′,e ′)∈E×T ∞
+
+X
+
+> k=0
+
+X 
+
+> (tu,eu)∈(U×T )k
+
+˜P (Tnext = t′, E next = e′ | H tuk , HU 
+
+> tuk
+
+)
+
+> k−1
+
+Y
+
+> j=0
+
+˜P (Tnext = tuj+1 , E next = euj+1 | H tuj , HU 
+
+> tuj
+
+) E
+
+> ˜P
+
+[f (Hy ) | H t′ , HU 
+
+> t′
+
+] (B.11) Here k iterates over the possible number of unobserved events between time t and the next observed event, and the inner sum on tu, eu iterates over all possible times and types for these unobserved events. To keep notation light, we leave implicit the average over the unobserved history before t,with weights P (HU 
+
+> t
+
+| H t) = ˜P (HU 
+
+> t
+
+| H t), which coincide since the intervention acts only after t.The proof proceeds by induction on the number of unobserved types, and within that an induction on the number of observed events in the sequence. 
+
+One unobserved type. Assume that u1 is the only unobserved event type. 
+
+Case 1: If it satisfies (i) qa(Ta | H t, HU 
+
+> t
+
+) = qa(Ta | H t, Hu1 
+
+> t
+
+) = qa(Ta | H t) then for any t′ ∈T , e ′ ∈ U ∪ E \ a, j ≥ 0,
+
+˜P (Tnext = t′, E next = e′ | H tuj , HU 
+
+> tuj
+
+) = ˜ qe′ (t′ | H tuj , HU 
+
+> tuj
+
+) Y
+
+> e̸=e′
+
+1 − ˜Fe[t′ | H tuj , HU 
+
+> tuj
+
+] = 
+
+qe′ (t′ | H tuj , HU 
+
+> tuj
+
+)(1 − ˜Fa[t′ | H tuj , HU 
+
+> tuj
+
+]) Y
+
+> e / ∈{ e′,a }
+
+1 − Fe[t′ | H tuj , HU 
+
+> tuj
+
+] = 
+
+qe′ (t′ | H tuj , HU 
+
+> tuj
+
+)(1 − ˜Fa[t′ | H tuj ]) 1 − Fa[t′ | H tuj , HU 
+
+> tuj
+
+]1 − Fa[t′ | H tuj ]
+
+Y
+
+> e / ∈{ e′,a }
+
+1 − Fe[t′ | H tuj , HU 
+
+> tuj
+
+] = 
+
+P (Tnext = t′, E next = e′ | H tuj , HU 
+
+> tuj
+
+) 1 − ˜Fa[t′ | H tuj ]1 − Fa[t′ | H tuj ] .
+
+Here, we used the convention tu 
+
+> 0
+
+= t. Similarly for e′ = a we’ll have ˜P (Tnext = t′, E next =
+
+a | H tuj , HU 
+
+> tuj
+
+) = P (Tnext = t′, E next = a | H tuj , HU 
+
+> tuj
+
+) ˜qa(t′ | H tuj )   
+
+> qa(t′| H tuj)
+
+. Now, letting {q|E,e } be a competing events representation of P |E , a product of survival terms ratios like those that appear above is: 
+
+> k−1
+
+Y
+
+> j=0
+
+1 − ˜Fa[tuj+1 | H tuj ]1 − Fa[tuj+1 | H tuj ] =
+
+> k−1
+
+Y
+
+> j=0
+
+1 − ˜Fa[tuj+1 | H tuj ] Q 
+
+> e∈E\ a
+
+1 − F |E,e [tuj+1 | H tuj ]1 − Fa[tuj+1 | H tuj ] Q 
+
+> e∈E\ a
+
+1 − F |E,e [tuj+1 | H tuj ] =
+
+> k−1
+
+Y
+
+> j=0
+
+gP |E (Tnext > t uj+1 | H tuj )
+
+P |E (Tnext > t uj+1 | H tuj ) =
+
+gP |E (Tnext > t uk | H t)
+
+P |E (Tnext > t uk | H t) (B.12) The first step is valid because we multiply the numerator and denominator by the same non-zero items (as we assume an unobserved event has a positive probability of occurring at tuj for each j = 1 , . . . k ), which means we multiply the entire expression by 1. The second transition is from the definition of P |E since {q|E,e }e∈E is a representation of P |E and qa is independent of the unobserved history, setting q|E,a := qa still represents P |E . This explains the denominator of the expression, while the numerator is correct since it replaces the distribution q|E,a with ˜qa which forms the distribution used in estimation. Finally, the third step is due to the chain rule. Similarly to eq. (B.12), for the last event (i.e. the observed one, conditioned on all the k unobserved events), if e′̸ = a then: 
+
+1 − ˜Fa[t′ | H tuk ]1 − Fa[t′ | H tuk ] = q|E,e ′ (t′ | H tuk ) · (1 − ˜Fa[t′ | H tuk ]) Q 
+
+> e∈E\{ e′,a }
+
+1 − F |E,e [t′ | H tuk ]
+
+q|E,e ′ (t′ | H tuk ) · (1 − Fa[t′ | H tuk ]) Q 
+
+> e∈E\{ e′,a }
+
+1 − F |E,e [t′ | H tuk ] =
+
+29 gP |E (Tnext = t′, E next = e′ | H tuk )
+
+P |E (Tnext = t′, E next = e′ | H tuk ) .
+
+If e′ = a then similarly we will have ˜qa(t′ | H tuk )   
+
+> qa(t′| H tuk)
+
+= gP |E (Tnext =t′,E next =e′ | H tuk )     
+
+> P|E(Tnext =t′,E next =e′| H tuk)
+
+. Overall in both cases, this lets us conclude that 
+
+˜P (Tnext = t′, E next = e′ | H tuk , HU 
+
+> tuk
+
+) = 
+
+P (Tnext = t′, E next = e′ | H tuk , HU 
+
+> tuk
+
+)
+
+gP |E (Tnext = t′, E next = e′ | H tuk )
+
+P |E (Tnext = t′, E next = e′ | H tuk ) . (B.13) Plugging this into eq. (B.11), we get: 
+
+E
+
+> ˜P
+
+[f (Hy ) | H t] = X
+
+> (t′,e ′)∈T ×E ∞
+
+X
+
+> k=0
+
+X
+
+> (tu,eu)∈(T ×U )k
+
+˜P (Tnext = t′, E next = e′ | H tuk , HU 
+
+> tuk
+
+)·
+
+> k−1
+
+Y
+
+> j=0
+
+1 − ˜Fa[tuj+1 | H tuj ]1 − Fa[tuj+1 | H tuj ] P (Tnext = tuj+1 , E next = euj+1 | H tuj , HU 
+
+> tuj
+
+) E
+
+> ˜P
+
+[f (Hy ) | H t′ , HU 
+
+> t′
+
+] B. 12 
+
+=
+
+X
+
+> (t′,e ′)∈T ×E ∞
+
+X
+
+> k=0
+
+X
+
+> (tu,eu)∈(T ×U )k
+
+˜P (Tnext = t′, E next = e′ | H tuk , HU 
+
+> tuk
+
+) · gP |E (Tnext > t uk | H t)
+
+P |E (Tnext > t uk | H t) ·
+
+> k−1
+
+Y
+
+> j=0
+
+P (Tnext = tuj+1 , E next = euj+1 | H tuj , HU 
+
+> tuj
+
+) E
+
+> ˜P
+
+[f (Hy ) | H t′ , HU 
+
+> t′
+
+] B. 13 
+
+=
+
+X
+
+> (t′,e ′)∈T ×E ∞
+
+X
+
+> k=0
+
+X
+
+> (tu,eu)∈(T ×U )k
+
+gP |E (t′, e ′ | H tuk )
+
+P |E (t′, e ′ | H tuk ) P (Tnext = t′, E next = e′ | H tuk , HU 
+
+> tuk
+
+)·
+
+gP |E (Tnext > t uk | H t)
+
+P |E (Tnext > t uk | H t)
+
+> k−1
+
+Y
+
+> j=0
+
+P (Tnext = tuj+1 , E next = euj+1 | H tuj , HU 
+
+> tuj
+
+) E
+
+> ˜P
+
+[f (Hy ) | H t′ , HU 
+
+> t′
+
+] = 
+
+X
+
+> (t′,e ′)∈T ×E
+
+gP |E (t′, e ′ | H t)
+
+P |E (t′, e ′ | H t)
+
+> ∞
+
+X
+
+> k=0
+
+X
+
+> (tu,eu)∈(T ×U )k
+
+P (Tnext = t′, E next = e′ | H tuk , HU 
+
+> tuk
+
+)·
+
+> k−1
+
+Y
+
+> j=0
+
+P (Tnext = tuj+1 , E next = euj+1 | H tuj , HU 
+
+> tuj
+
+) E
+
+> ˜P
+
+[f (Hy ) | H t′ , HU 
+
+> t′
+
+] = 
+
+X
+
+> (t′,e ′)∈T ×E
+
+gP |E (t′, e ′ | H t)
+
+P |E (t′, e ′ | H t) P |E (Tnext = t′, E next = e′ | H t) E
+
+> ˜P
+
+[f (Hy ) | H t′ ] = 
+
+E    
+
+> t′,e ′∼gP|E(Tnext ,E next | H t)
+
+E
+
+> ˜P
+
+[f (Hy ) | H t′ ]
+
+The second-to-last equality uses two facts. First, after averaging over the unobserved history before t,the sum over unobserved paths of the probabilities under P is the probability of the next observed event under P , i.e. P |E (t′, e ′ | H t) times the posterior P (HU 
+
+> t′
+
+| H t′ ) of the unobserved history. Second, these posterior weights are taken under P , while the inner expectation is taken under ˜P , so the law of total expectation requires P (HU 
+
+> t′
+
+| H t′ ) = ˜P (HU 
+
+> t′
+
+| H t′ ). This holds by condition (i): by eqs. (B.12) and (B.13), the ratio between the probabilities that ˜P and P assign to (Ht′ , HU 
+
+> t′
+
+) given 
+
+(Ht, HU 
+
+> t
+
+) depends only on the observed history, and the posteriors before t coincide, so the ratio cancels when normalizing over HU 
+
+> t′
+
+.Applying this identity recursively, we arrive at the desired identity E ˜P [f (Hy ) | Ht] =
+
+EH∼ gP |E
+
+[f (Hy ) | H t]
+
+30 Case 2: Suppose u1 satisfies (ii), qe(Te | H s, HU 
+
+> s
+
+) = qe(Te | H s, Hu1 
+
+> s
+
+) = qe(Te | H s) for all 
+
+e ∈ E \ a and all s. Let {qe}e∈E∪U be a competing events representation of the observational P , so that {qe}e∈(E\ a)∪U ∪ { ˜qa} is a competing events representation of ˜P after time t. The key property is that under ˜P , after time t, no clock of a type in E depends on the unobserved history: for e̸ = a this is condition (ii), and for a it holds because ˜qa depends only on observed events. We will show that • The expectation E ˜P [f (Hy ) | H t] can be written as a function of observed clocks and histories alone as follows: 
+
+E
+
+> ˜P
+
+[f (Hy ) | H t] = X
+
+> (t′,e ′)∈T ×E
+
+˜qe′ (t′ | H t) Y
+
+> e∈E\ e′
+
+1 − ˜Fe′ [t′ | H t]
+
+ · E
+
+> ˜P
+
+[f (Hy ) | H t′ ]+ 
+
+Y
+
+> e∈E
+
+˜qe′ (∞ | H t) E
+
+> ˜P
+
+[f (Hy ) | H t ∪ (∞, END )] . (B.14) Note that here ˜qe = qe for all e ∈ E \ a and it only changes qa from the observational P .• {qe}e∈E\ a ∪ { ˜qa} is a representation of gP |E . Therefore, 
+
+˜qe′ (t′ | H t) Y
+
+> e∈E\ e′
+
+1 − ˜Fe′ [t′ | H t] = gP |E (Tnext = t′, E next = e′ | H t),
+
+Y
+
+> e∈E
+
+˜qe′ (∞ | H t) = gP |E (Tnext = ∞, E next = END | H t).
+
+Then plugging the equations from the second bullet into the identity in the first gives 
+
+E ˜P [f (Hy ) | H t] = Et′,e ′∼ gP |E (Tnext ,E next | H t) E ˜P [f (Hy ) | H t′ ], and applying it recursively as in case 1 gives E ˜P [f (Hy ) | H t] = EgP |E
+
+[f (Hy ) | H t] as we claimed. It remains to prove the two bullets. 
+
+The next observed event under ˜P . Fix s ≥ t and histories Hs, HU 
+
+> s
+
+, and let (T E
+
+> next
+
+, E E
+
+> next
+
+) denote the next event of a type in E. Expanding over the events of u1 that precede it, as in eq. (B.11) with 
+
+tu 
+
+> 0
+
+= s,
+
+˜P (T E 
+
+> next
+
+= t′, E E 
+
+> next
+
+= e′ | H s, HU 
+
+> s
+
+) = 
+
+> ∞
+
+X
+
+> k=0
+
+X 
+
+> tu∈T k
+
+˜P (Tnext = t′, E next = e′ | H tuk , HU 
+
+> tuk
+
+)
+
+> k−1
+
+Y
+
+> j=0
+
+˜P (Tnext = tuj+1 , E next = u1 | H tuj , HU 
+
+> tuj
+
+),
+
+where terms with tuk > t ′ vanish. Under ˜P , the clocks of E do not depend on HU , so 
+
+˜P (Tnext = tuj+1 , E next = u1 | H tuj , HU 
+
+> tuj
+
+) = qu1 (tuj+1 | H tuj , HU 
+
+> tuj
+
+) Y
+
+> e∈E
+
+1 − ˜Fe[tuj+1 | H tuj ],
+
+˜P (Tnext = t′, E next = e′ | H tuk , HU 
+
+> tuk
+
+) = ˜qe′ (t′ | H tuk ) 1 − Fu1 [t′ | H tuk , HU 
+
+> tuk
+
+] Y
+
+> e∈E\ e′
+
+1 − ˜Fe[t′ | H tuk ].
+
+Since there are no observed events in [s, t uk ], conditioning the clock of e ∈ E on Htuj instead of Hs
+
+only adds that e has not occurred by tuj . By the chain rule, 
+
+1 − ˜Fe[t′′ | H tuj ] = 1 − ˜Fe[t′′ | H s]1 − ˜Fe[tuj | H s] , ˜qe(t′′ | H tuj ) = ˜qe(t′′ | H s)1 − ˜Fe[tuj | H s] ,
+
+where survival terms are read as in the note about ties, so that 1 − ˜Fe[s | H s] = 1 . The terms of each 
+
+e ∈ E \ e′ then telescope, 
+
+> k−1
+
+Y
+
+> j=0
+
+1 − ˜Fe[tuj+1 | H s]1 − ˜Fe[tuj | H s] · 1 − ˜Fe[t′ | H s]1 − ˜Fe[tuk | H s] = 1 − ˜Fe[t′ | H s],
+
+31 and the terms of e′ telescope in the same way to ˜qe′ (t′ | H s). Therefore 
+
+˜P (T E 
+
+> next
+
+= t′, E E 
+
+> next
+
+= e′ | H s, HU 
+
+> s
+
+) =˜ qe′ (t′ | H s) Y
+
+> e∈E\ e′
+
+1 − ˜Fe[t′ | H s]·
+
+> ∞
+
+X
+
+> k=0
+
+X 
+
+> tu∈T k
+
+ 1 − Fu1 [t′ | H tuk , HU 
+
+> tuk
+
+] k−1Y
+
+> j=0
+
+qu1 (tuj+1 | H tuj , HU 
+
+> tuj
+
+)=˜ qe′ (t′ | H s) Y
+
+> e∈E\ e′
+
+1 − ˜Fe[t′ | H s]. (B.15) The last equality holds because the sum is the total probability, over all numbers k and times tu,that the events of u1 before t′ occur exactly at tu in a model where u1 is the only event type, which equals 1. The same calculation gives the probability of END. In particular, the right-hand side does not depend on HU 
+
+> s
+
+.
+
+Proof of the first bullet. We show by induction on n that under ˜P , the probability of the next n
+
+observed events given (Hs, HU 
+
+> s
+
+) does not depend on HU 
+
+> s
+
+. For n = 1 this is eq. (B.15). For n > 1,condition on the first observed event (t′, e ′) and sum over the unobserved history HU 
+
+> t′
+
+up to it. By the induction hypothesis, the probability of the remaining n − 1 observed events given (Ht′ , HU 
+
+> t′
+
+)
+
+is a function of Ht′ only, so it can be taken out of the sum, and what remains is the probability of (t′, e ′) given (Hs, HU 
+
+> s
+
+), which does not depend on HU 
+
+> s
+
+by eq. (B.15). Consequently, the law of the observed trajectory after s under ˜P depends only on Hs, and since f (Hy ) is a function of the observed trajectory, E ˜P [f (Hy ) | H s, HU 
+
+> s
+
+] = E ˜P [f (Hy ) | H s]. Applying the law of total expectation to the next observed event and using eq. (B.15) at s = t gives eq. (B.14). 
+
+Proof of the second bullet. Under the observational P , the clocks of e ∈ E \ a do not depend on 
+
+HU , but the clock of a may. Repeating the calculation that led to eq. (B.15) under P , the terms of 
+
+e ∈ E \ a telescope as before, while the terms of a remain inside the sum over the events of u1:
+
+P (T E 
+
+> next
+
+= t′, E E 
+
+> next
+
+= e′ | H s, HU 
+
+> s
+
+) = qe′ (t′ | H s) 1 − Ga[t′ | H s, HU 
+
+> s
+
+]·
+
+Y
+
+> e∈E\{ e′,a }
+
+1 − Fe[t′ | H s], ∀e′ ∈ E \ a, P (T E 
+
+> next
+
+= t′, E E 
+
+> next
+
+= a | H s, HU 
+
+> s
+
+) = ga(t′ | H s, HU 
+
+> s
+
+) Y
+
+> e∈E\ a
+
+1 − Fe[t′ | H s],
+
+where 
+
+ga(t′ | H s, HU 
+
+> s
+
+) = 
+
+> ∞
+
+X
+
+> k=0
+
+X 
+
+> tu∈T k
+
+qa(t′ | H tuk , HU 
+
+> tuk
+
+) 1 − Fu1 [t′ | H tuk , HU 
+
+> tuk
+
+]
+
+> k−1
+
+Y
+
+> j=0
+
+qu1 (tuj+1 | H tuj , HU 
+
+> tuj
+
+) 1 − Fa[tuj+1 | H tuj , HU 
+
+> tuj
+
+]
+
+is the probability that the first event of a occurs at t′ in a model with event types {a, u 1} only, and 
+
+Ga is the corresponding CDF. The other terms do not depend on HU 
+
+> s
+
+, so averaging over P (HU 
+
+> s
+
+| H s)
+
+only affects ga and Ga. Defining q|E,a (t′ | H s) := P
+
+> HU
+> s
+
+P (HU 
+
+> s
+
+| H s) ga(t′ | H s, HU 
+
+> s
+
+), whose CDF 
+
+F |E,a is the corresponding average of Ga, we obtain 
+
+P |E (Tnext = t′, E next = e′ | H s) = qe′ (t′ | H s)  1 − F |E,a [t′ | H s]·
+
+Y
+
+> e∈E\{ e′,a }
+
+1 − Fe[t′ | H s], e′̸ = a, P |E (Tnext = t′, E next = a | H s) = q|E,a (t′ | H s) Y
+
+> e∈E\ a
+
+1 − Fe[t′ | H s].
+
+Hence {qe}e∈E\ a ∪ { q|E,a } is a competing events representation of P |E . By lemma B.7, the repre-sentation under ≺ is unique on histories of positive probability, so gP |E , obtained by replacing the clock of a with ˜qa, is represented by {qe}e∈E\ a ∪ { ˜qa}. This gives the second bullet. 
+
+Multiple unobserved types. The proof for a single unobserved type does not use that the types in E
+
+32 Figure 6: Transformer architecture for CEMs. A small cross-attention module embeds an ordering into prefix tokens (red), which are processed with event descriptions to produce qe
+
+are observed. It only uses that a, y and the types that ˜qa depends on are in E. Moreover, it holds for every measurable function f of the trajectory of E, and both ˜P |E and gP |E coincide with P |E before 
+
+t. Hence it shows the equality of distributions ˜P |E = gP |E for any competing events model over 
+
+E ∪ { u} in which u satisfies (i) or (ii). Now let Ri = E ∪ U >i and P (i) = P |Ri , the distribution in which the events of u1, . . . , u i are marginalized, so that P (0) = P and P (l) = P |E . By lemma B.7, each P (i) has a competing events representation, and the clocks that appear in assumption 4.1 for ui,namely qe(Te | H t, Hui 
+
+> t
+
+, HU>i  
+
+> t
+
+), are the clocks of P (i−1) , a competing events model over Ri ∪ { ui}.We show by induction on i that ˜P |Ri = gP (i). For i = 0 this is the definition of ˜P . Assume it holds for i − 1. Condition (i) or (ii) of assumption 4.1 for ui is exactly condition (i) or (ii) of the single-type case for P (i−1) , with ui as the unobserved type and Ri in the role of E. The single-type case therefore gives   ^P (i−1) |Ri = gP (i), and 
+
+˜P |Ri =   ˜P |Ri−1
+
+|Ri =   ^P (i−1) |Ri = gP (i).
+
+All conditional distributions above are taken on histories of positive probability under ˜P , which by overlap have positive probability under P and hence under each P (i). For i = l we obtain ˜P |E =
+
+gP |E . Since f (Hy ) and Ht are functions of the observed trajectory, this gives E ˜P [f (Hy ) | H t] = 
+
+EgP |E
+
+[f (Hy ) | H t].
+
+## C Details on CEM Implementation, Simulations and Additional Results 
+
+C.1 Details on Implementation 
+
+As described in section 4.3, fig. 6 described the architecture that embeds an ordering ≺ over the events. Algorithm 2 also gives the pseudo-code for the various stages of the method. In section 4.3 we pointed out that continuous times can be used without implementing integration. This is due to the stochastic estimator of the gradient for the CDF, 
+
+∇θ log 1 − Fe[ti | H ti−1 ; θ] = ∇θ log 
+
+Z Tti
+
+qe(Tnext = t | H ti−1 ; θ) = 1
+
+R Tti qe(Tnext = t | H tt−1 ; θ)dt 
+
+Z Tti
+
+∇θ qe(Tnext = t′ | H ti−1 ; θ)dt ′ =
+
+Z Tti
+
+qe(Tnext = t′ | H ti−1 ; θ)
+
+R Tti qe(Tnext = t | H tt−1 ; θ)dt ∇θ log q(Tnext = t′ | H ti−1 ; θ)dt ′ =
+
+E
+
+> t′∼qe(·| Te>t i;θ)
+
+∇θ log qe(t′|H ti−1 ; θ)
+
+C.2 Architecture and Hyperparameters Details on trained transformers. We trained CEMs on A100 and V100 GPUs, wall clock time comparisons for a MIMIC-IV run is given in the next section. All methods are trained with decoder-only transformers from the x-transformers package with RoPE. For the cancer simulation we tuned 33 Algorithm 2 CEMs Learning and Sampling    
+
+> Note: we reintroduce features zjomitted from our formal treatment.
+
+Sampling from P (·|H t; θ)
+
+Input: CEM {qe}e∈E , Ordering ≺
+
+Sample te ∼ qe(Te | H t; θ) ∀e ∈ E 
+
+Set enext ← arg min e;≺ te, t next ← tenext 
+
+Sample znext ∼ q(z | H t, t next , e next )
+
+Return Ht ∪ (tnext , e next , znext )
+
+Estimating conditional effects Input: Outcome f : Ω → R, CEM {qe}e∈E ,policy ˜qa, history Ht, size m ∈ N
+
+Replace qa by ˜qa; set ≺ with a last 
+
+for i = 1 . . . m do 
+
+Hi ← Sample ({qe(· | H t)}, ≺)
+
+Return 1
+
+> m
+
+Pmi=1 f (Hi)
+
+Training {qe(·; θ)}e∈E Input: Trajectories {H i}Ni=1 
+
+for D rounds do 
+
+Draw batch B ⊂ [N ] and a random order ≺ over E
+
+Take gradient step on − 1
+
+> |B|
+
+P
+
+> i∈B
+
+P   
+
+> (tj,e j,zj)∈H i
+
+L(tj , e j | H i,t j−1 ; θ) + log q(zj | H i,t j−1 , t j , e j ; θ)
+
+learning rate and dropout for all methods over 6 randomly drawn pairs of values in the range 
+
+[5 e − 5, 5e − 3] for learning rate and [0 , 0.3] for dropout. All networks for this setting have 6 layers and 6 attention heads, with a token dimension of 128 . For MIMIC-IV, hyperparameter tuning for baselines was done by (Oufattole et al., 2024), while for CEMs we did not scan hyperparameters and used a learning rate of 0.0003 . The token dimension for all methods here is 128 as well. The maximum sequence length is set to 128 for baselines, while for CEMs each event can span 2 tokens since we predict numeric values conditioned on the code they are associated with. Thus we allow a sequence length of 256 for the transformer, but we cap the number of events at 128 so the overall events that all methods observe are the same. In this setting the models for all methods have 2 layers and 4 attention heads. Embedding of tokens (t, e, z ) for all methods use a codebook embedding for the categorical values t, e and a Continuous Value Encoder for z. These embeddings are summed to create the token embedding. For CEMs we embed the ordering ≺ as prepended tokens to the sequence. In the cancer simulator, since there are only 4 event types, we embed the 4 tokens and embed their corresponding ordering using another codebook embedder, and sum them. These 4 tokens are prepended to the sequence. For MIMIC-IV we use cross attention with 8 heads and 8 learned query vectors, to embed the ordering over 83 , 065 codes into 8 tokens prepended to the sequence. The ordering is drawn uniformly from the set of all permutations for each training batch. We also subsample K = 1024 codes at training time for the calculation of the loss as described in the main paper. The real feature values z for events in CEMs are predicted with a linear head over the latent representations, and so are latent time distributions (with 83 , 065 heads for MIMIC-IV and 4 heads for the simulated setting). 
+
+C.3 Cancer Simulation 
+
+Cancer simulator: The tumor growth simulation we use is adapted from Bica et al. (2020); Seedat et al. (2022); Melnychuk et al. (2022) and is based on the work of Geng et al. (2017). Tumor volumes 
+
+V (t) are simulated as finite differences from the following differential equation, 
+
+dV (t)
+
+dt =
+
+ρ log 
+
+ KV (t)
+
+| {z }
+
+> Tumor growth
+
+− βcC(t)
+
+| {z } 
+
+> Chemotherapy
+
+−  αr d(t) + βr d(t)2| {z }
+
+> Radiotherapy
+
++ et
+
+|{z} 
+
+> Noise
+
+ V (t).
+
+Here C(t) is the chemotherapy concentration, d(t) represents the level of radiotherapy. 
+
+ρ, K, β c, α r , β r are effect parameters drawn for each patient from a prior distribution described in Geng et al. (2017), and et ∼ N (0 , 0.0001) is a noise term. To create irregularly sampled ob-servations of the tumor volume, at each time step we draw a value from a Bernoulli distribution to decide whether the trajectory contains the tumor volume at this time step or not. The success probability is a function of the average tumor volume over the most recent 15 volumes (both observed and unobserved). If we denote a missing value by ∅ and the observation at timestep t by Xt (which equals ∅ if there is no sample at this timestep and V (t) otherwise), then sampling times are drawn 34 according to the following probabilities: 
+
+p(Vt̸ = ∅|H t) = σ
+
+ ¯Vt−15: t
+
+Vmax 
+
+− 1.5
+
+
+
+The policies we use to decide on treatments draw binary decisions of whether or not to apply chemotherapy and radiotherapy at each timestep. Denoting these decisions by random variables Ct
+
+and dt, they are drawn according to P (Ct = 1 |H t) = σ (γ · (vlast − β) + t − tlast ), where vlast is the last observed volume before time t and tlast is the last time that treatment was applied before t. The same probabilities are applied for dt.
+
+Baselines: FQE (Le et al., 2019) and EDQ (Wald et al., 2025) both train functions Q(Ht) that aim to approximate the estimand E ˜P [f (H)] and are trained via dynamic programming with value-networks. FQE works in discrete time and evaluates a policy π(at+1 | H t, xt+1 ) where x are vectors of features, and a is the action. It is based on the tower property of conditional expectations 
+
+E ˜P [f (H) | H t] = Ext+1 ∼P (Xt+1 | H t)[Eat+1 ∼π(At+1 | H t,xt+1 ) [f (H) | ˜Ht+1 = Ht ∪ (xt+1 , a t+1 )]] .The inner expectation on the right hand side is itself a Q-function, hence the algorithm regresses 
+
+Q(Ht) onto Q( ˜Ht+1 ), where at+1 is sampled from π, the policy we wish to evaluate, and xt+1 
+
+is taken from the training dataset as it is a sample from P (Xt+1 | H t) which appears in the outer expectation of the right-hand-side. The pseudocode below summarizes the method. FQE is impractical when the horizon is long and events occur irregularly, since to process the data without losing precision the timeline must be finely discretized, yet fine discretization creates noisy gradients since there is very sparse reward signal, and this keeps the signal from propagating all the way to the beginning of the trajectory. This problem is apparent in our simulation, and would be made much worse in real datasets such as MIMIC-IV where the smallest time gap between events could be close to a second and the largest days or months. Problems with such short horizons motivated N -step methods in RL, and in the context of irregular time and interventions of timing it motivated EDQ. 
+
+Algorithm 3 Fitted Q-Evaluation (discrete time)  
+
+> 1:
+
+Input : Trajectories {H i}Ni=1 ,Policy π(Ht, xt) → ∆|A| 
+
+> 2:
+
+Initialize Q(; θ) randomly  
+
+> 3:
+
+Set Ti ← max {t : ( t, z) ∈ H i} ∀i ∈ [N ] 
+
+> 4:
+
+for D rounds do  
+
+> 5:
+
+Draw ˜at+1 ∼ π(·|H i,t , xi,t +1 ) ∀i, t ∈ [Ti] 
+
+> 6:
+
+˜Hi,t +1 ← H i,t ∪ { (t + 1 , xt+1 ), (t + 1 , ˜at+1 )} 
+
+> 7:
+
+Set ˆyi,t = yi,t + Q( ˜Hi,t +1 ) ∀i, t ∈ [Ti] 
+
+> 8:
+
+θ ← arg min 
+
+> θ
+
+X 
+
+> i∈[N],t ∈[Ti]
+
+(Q(Hi,t ; θ) − ˆyi,t )2 
+
+> 9:
+
+Return Q(·; θ)
+
+EDQ (Wald et al., 2025) extends the conditional expectation identity we saw above for FQE, so instead of looking one timestep ahead (i.e. updating Q(Ht) using Q( ˜Ht+1 ) as in the algorithm above), it finds the first time point where the policy we wish evaluate disagrees with the observed trajectory Hi.This alleviates the long-horizon proble since it practically "skips" steps where no update is needed and prevents noisy gradients from interrupting the dynamic programming optimization. However, it is a rather complex method that is difficult to train and scale in practice, and as we see in the empirical evaluation it can underperform w.r.t simpler methods such as CEM. EDQ is formalized with a policy λa similar to our definition of a policy in this paper, and λa can be equivalently replaced with a distribution qa that gives the time of the next action of type a unless some other event comes beforehand. We refer to (Wald et al., 2025) for pseudocode, notation and the development of the method. 
+
+Additional Ablations: As an additional ablation on the simulated dataset, we train networks on data generated from one treatment policy (train policies, rows), plug-in an evaluation policy to the trained model and test on data generated using that evaluation policy. Ideally each column will have nearly identical numbers that are close to the optimal achievable error on the dataset. The results in table 3 show that in practice the trained model we use has an effect on the obtained result, however, as can 35 Table 3: Competing-events NRMSE averaged over simulation start times. Each row corresponds to networks trained on training distribution with a specified policy, while in each column we plug in an evaluation policy to the trained network and estimate its forecasts under data generated with the evaluation policy. Train / Eval (10, 0.5) (10, 0.75) (6,0.5) (6, 0.75) (10, 0.5) 0.232 0.303 0.213 0.347 (10, 0.75) 0.237 0.212 0.184 0.289 (6, 0.5) 0.251 0.236 0.180 0.353 (6, 0.75) 0.259 0.273 0.209 0.288 Table 4: NRMSE when providing models with the history up to the last event that occurs before time 
+
+t, for different values of t. All methods were trained with data generated from policy (γ, β )obs =(10 , 0.75) and tested on data generated with policy (γ, β )int = (6 , 0.5) 
+
+Method / t 1 4 7 10 13 16 18 
+
+FQE 1.113 1.024 0.926 0.807 0.599 0.279 0.201 EDQ 0.330 0.334 0.288 0.241 0.222 0.216 0.206 CEM 0.314 0.259 0.203 0.162 0.147 0.119 0.083 ERM/MC 0.410 0.417 0.373 0.314 0.269 0.255 0.246 be seen by comparing to results in table 1 of the main paper, these deviations are small w.r.t to the error obtained by not accounting for the distribution shift between policies. Finally, table 4 gives the average NRMSE of each method when the prediction point t changes. The prediction point for each trajectory is set as the last time where there is an observation on the trajectory prior to the prediction point t. Unsurprisingly, we see that errors grow for all methods as we predict over a longer horizon (i.e. smaller t). FQE’s error rises more quickly with the length of the horizon, showing that gradients do not propagate backwards through the trajectory, while EDQ does better but still suffers from bias. While we believe that further finetuning of the update scheme for the gradients (e.g. taking gradient steps at the end and going backward in time as optimization continues) can improve performance, this method requires more fine-tuning per task and is rather inflexible. 
+
+C.4 Consistency Across Orderings 
+
+The CEM in our experiments is trained with random orderings ≺ encoded as prefix tokens (sec-tion 4.3), so it should represent the same distribution regardless of the ordering it is given. We test this on the tumor growth simulator in two ways. 
+
+Validation loss across orderings. We draw 30 random orderings over the event types and compute the validation loss of the trained model under each of them. Besides the 4 event types, the implemen-tation includes a padding type that never appears in the data, and we draw orderings over it as well. Table 5 reports the mean and standard deviation across orderings of both components of the loss. The low variance indicates that the ordering-conditioned network is internally consistent. Table 5: Validation loss of the CEM across 30 random orderings (mean ± std). Time + event loss (NLL) Tumor volume prediction (MSE) 
+
+0.0891 ± 0.0003 0.0529 ± 0.0043 
+
+Effect estimation under different valid orderings. For the intervention in section 6, an ordering is valid if it places the two treatment types last, which gives 3! · 2! = 12 valid orderings. The static event always precedes all others and the padding type never appears, so the only change among valid orderings that affects tie-breaking on observed data is swapping the two treatments. This determines which treatment wins when chemotherapy and radiotherapy are concurrent, and is therefore the comparison most likely to change the estimate. Table 6 compares the errors of the ordering used in 36 the paper and the swapped ordering, per prediction time as in table 5, with standard deviations from bootstrapping the Monte Carlo estimates. The difference in total NRMSE ( 0.189 vs. 0.184 ) is well within one standard deviation. Table 6: NRMSE of effect estimates per prediction time t under two valid orderings (mean ±
+
+bootstrap std). Prediction time t 1 4 7 10 13 16 18 Total NRMSE Ordering from paper 0.314 ± 0.020 0.259 ± 0.018 0.203 ± 0.012 0.162 ± 0.008 0.147 ± 0.007 0.119 ± 0.006 0.083 ± 0.006 0.189 ± 0.009                         
+
+> Swapped treatment order 0.300 ±0.021 0.261 ±0.014 0.209 ±0.010 0.173 ±0.008 0.147 ±0.008 0.117 ±0.006 0.082 ±0.006 0.184 ±0.010
+
+The degree of freedom left by the choice of ordering is thus small in practice for this model. For any trained CEM, it can be checked with the conversion procedure in lemma B.7, which can also enforce consistency by training the model to match the converted distributions. 
+
+C.5 Finite Sample Evaluation 
+
+To study how the accuracy of effect estimates depends on how well the CEM fits the observational distribution, we train CEMs on growing subsets of the tumor growth training set and evaluate them on the intervention of section 6. Table 7 reports the total NRMSE of the interventional estimate (mean ± bootstrap std) together with the observational validation loss (likelihood plus MSE on the prediction of xt+1 ). The estimation error decreases as the training set grows and the observational loss decreases. The effect is most pronounced at small sample sizes; at lower observational losses, other factors, including the variance induced by the policy shift, dominate. Table 7: Interventional estimation error and observational loss as a function of training set size. Training set size 500 1000 2000 8000 12000 (full) Interventional estimand error (total NRMSE) 0.739 ± 0.017 0.474 ± 0.017 0.338 ± 0.020 0.224 ± 0.012 0.189 ± 0.009      
+
+> Observational loss (validation) 0.277 0.188 0.150 0.146 0.141
+
+C.6 Time-Shifting Baseline 
+
+We compare CEMs to a natural baseline for interventions on time in standard autoregressive models. We train a model that predicts P (Enext | H t) and P (Tnext | Enext , Ht), and whenever generation samples a treatment, we replace its predicted time with a time drawn from the target policy ˜qa. This estimator is incorrect because it intervenes on P (Tnext | Enext ) rather than on the treatment clock 
+
+qa(Ta), which is the failure described in section 2.2: P (Enext | H t) remains invariant under the intervention. As in table 1(a), the in-distribution column reports the error of models trained and evaluated under the policy (6 , 0.5) with no intervention, which measures predictive quality. In the under shift column, models are trained under (10 , 0.75) , and the target policy is applied at inference by time replacement for the autoregressive model and by replacing qa for the CEM. Table 8 reports total NRMSE with bootstrap standard deviations. The baseline’s error increases by 64% under the intervention, while the CEM’s is essentially unchanged. The baseline also underperforms ERM/MC ( 0.327 in table 1(a)), which ignores the policy shift entirely. Since the baseline is also weaker in-distribution ( 0.250 vs. 
+
+0.189 ), the comparison is best read as the change under the intervention rather than in absolute terms. Table 8: Total NRMSE of the time-shifting baseline and CEM, in-distribution and under a policy shift (mean ± bootstrap std). In-distribution Under shift AR + time replacement 0.250 ± 0.009 0.411 ± 0.013 
+
+CEM 0.189 ± 0.009 0.184 ± 0.011 
+
+37 D Additional MIMIC-IV Experiments 
+
+Runtime comparisons: A natural concern with CEMs is that introducing per-event-type prediction heads along with ordering networks adds computational overhead relative to a standard autoregressive (AR) model that predicts the next event with a single softmax over E. To quantify this overhead, we compare CEM and AR training runtimes across four model scales on MIMIC-IV. Both models share the same decoder-only transformer backbone and are trained on identical data with the same batch size and sequence length; the only architectural difference is that CEM prepends ordering tokens and augments the backbone with |E| low-rank prediction heads for the latent times Te, with K = 1024 
+
+event types subsampled per step as described in Section 4.3. We measure wall-clock time per training step and peak GPU memory on a single A100 GPU, averaged over training steps after a brief warmup. Table 9: Runtime and memory comparison between CEM and AR baseline on MIMIC-IV across four model configurations. The configurations are matched in (heads, layers, dim) so that any difference reflects the CEM-specific overhead. Step duration is measured as the mean wall-clock time per training step (forward + backward) on a single A100 GPU; values are reported as mean ± std over training steps. Peak memory is the maximum GPU memory observed during training. The relative duration column reports the CEM step duration divided by the AR step duration for each configuration. Model Configuration Params Step duration Peak GPU Relative Heads Layers Dim (s) memory (GB) duration AR 4 2 128 43.1M 0.050 ± 0.001 11.5 2.17 ×
+
+CEM 4 2 128 177.5M 0.108 ± 0.004 16.7 AR 8 8 512 195.6M 0.095 ± 0.001 15.1 1.54 ×
+
+CEM 8 8 512 586.2M 0.146 ± 0.004 24.2 AR 12 12 768 340.8M 0.143 ± 0.002 19.3 1.34 ×
+
+CEM 12 12 768 902.8M 0.191 ± 0.005 32.1 AR 16 16 1024 542.7M 0.213 ± 0.001 25.2 1.21 ×
+
+CEM 16 16 1024 1.28B 0.258 ± 0.007 41.8 Table 9 reports the runtime results. As expected, CEM has higher parameter counts and memory footprint than AR at every scale, since the per-type heads add parameters proportional to |E| · d,where d is the model dimension. However, the relative wall-clock overhead decreases substantially as the backbone grows: from 2.17 × at the smallest configuration (4 heads, 2 layers, dim 128) to 1.21 ×
+
+at the largest (16 heads, 16 layers, dim 1024). This trend is intuitive, the per-type heads contribute a fixed cost per step that depends on K and d, while the backbone cost scales with depth and width. As the backbone becomes the dominant compute, the CEM-specific overhead becomes a progressively smaller fraction of the total. We also note that the epochs to model convergence are also similar between CEM and AR even when we subsample a relatively small K. We use the small configuration for the main MIMIC-IV experiments to align with the baselines from MEDS-torch. At the scale of these experiments, the additional cost is modest given the added capability of supporting interventions on event timing, and this gap will only get smaller as we increase model sizes to match health-system scale datasets for real-world applications and deployments. 38

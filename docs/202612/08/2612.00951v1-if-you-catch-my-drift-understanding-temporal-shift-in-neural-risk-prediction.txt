@@ -1,0 +1,461 @@
+Title: If You Catch My Drift: Understanding Temporal Shift in Neural Risk Prediction
+
+URL Source: https://arxiv.org/pdf/2612.00951v1
+
+Published Time: Wed, 02 Dec 2026 02:35:30 GMT
+
+Number of Pages: 11
+
+Markdown Content:
+# If You Catch My Drift: Understanding Temporal Shift in Neural Risk Prediction 
+
+# Maxmillan Ries, Karthik Mohan, Bruce Guthrie, Sohan Seth 
+
+University of Edinburgh 
+
+Abstract 
+
+Longitudinal health records increasingly span changes in pa-tient populations, clinical practice, measurement, and coding. This temporal drift can occur within the histories used for model training, so treating it only as a shift between train-ing and test data misses an important source of heterogeneity. We use age, period, and cohort coordinates to condition three stages of continuous-time neural multi-state risk models: the representation of recorded events, interaction with prior his-tory, and transition-intensity output. These routes encode dif-ferent assumptions about whether temporal variation changes the meaning of recorded events, the relevance of prior his-tory, or the current transition process. This distinction matters because similarly accurate models can imply different tempo-ral patterns of clinical risk, so predictive performance alone cannot justify interpreting their fitted calendar effects. Across known-truth simulations and temporally ordered evaluations in HRS, SHARE, and the SAIL Databank, calendar condi-tioning can improve forecasting and calibration, with benefits varying by route and evaluation target, while simulations show that predictive accuracy and faithful temporal recovery need not favour the same model. Our results support treating cal-endar context as an explicit modelling choice, selecting its insertion point through temporally ordered validation, and as-sessing forecasting and temporal interpretation separately. 
+
+# Introduction 
+
+The growing availability of electronic health records (EHRs) has expanded neural clinical prediction (Carrasco-Ribelles et al. 2023). Unlike fixed-period cohorts, longitudinal EHRs may span changes in patient populations, measurement, cod-ing, treatment, and clinical policy (Subbaswamy and Saria 2020). Temporal-drift studies typically train in one period and evaluate in a later one, using recalibration, reweighting, fine-tuning, or transfer learning to adapt to the target envi-ronment (Guo et al. 2022, 2023; Lee, Yin, and Zhang 2023). This framing treats the training data as a coherent source environment, although temporal heterogeneity may already be embedded within longitudinal histories. Both sides of a prediction can drift: calendar time may change the meaning of recorded events and the outcome process at the forecast date. For example, treatment advances can alter the prog-nosis associated with a diagnosis, while changing access, screening, and coding practices can alter the meaning of its presence or absence (Agniel, Kohane, and Weber 2018; 
+
+Figure 1: Three patient records aligned in calendar time. At deployment, Patients A and B provide histories resembling Patient C’s trajectory, but a shared period event changes the meaning of those histories and induces temporal drift. Nestor et al. 2019; Subbaswamy and Saria 2020). A sequence encoder may exploit these associations but, without explicit calendar coordinates, cannot represent elapsed time, calendar environment, and birth-cohort context as distinct modelling inputs. We therefore ask not only whether calendar context should be included, but where it should enter: the represen-tation of recorded events, interaction with prior history, or the transition process at the forecast date. A multi-state model (MSM) represents movement through a directed graph of recurrent, reversible, or absorbing clinical states (Meira-Machado et al. 2009). In continuous time, each permitted transition has an instantaneous intensity, which determines transition and state-occupation probabilities over any horizon. Neural history encoders allow these intensi-ties to depend on variable-length EHR sequences (Carrasco-Ribelles et al. 2023; Cottin et al. 2022; Groha, Schmon, and Gusev 2020). Calendar drift may therefore affect both the encoded history and the resulting transition intensities, with different effects across transition routes. Age–Period–Cohort (APC) analysis (Holford 1983; Clay-ton and Schifflers 1987; Carstensen 2007) represents tem-poral variation along age, calendar-period, and birth-cohort axes. Age captures variation associated with ageing, period captures changes shared within a calendar environment, and cohort captures variation shared by people born at similar times. Classical APC methods were developed mainly for arXiv:2612.00951v1 [cs.LG] 1 Dec 2026 population-rate tables and repeated cross-sections, yielding interpretable temporal functions under explicit identification constraints but not longitudinal patient representations. We use APC as a structured coordinate system for within-history drift in neural prediction. This paper makes three contributions. 1) We frame within-history temporal drift as a question of where calendar context should enter a longitudinal neural risk model. Using age, period, and cohort coordinates, we compare conditioning of event representations, interactions with prior history, and transition-intensity outputs. 2) We conduct this comparison in neural multi-state models, allowing temporal variation to differ across recurrent, reversible, and absorbing transitions. 3) Through known-truth simulations and temporally ordered HRS and SHARE evaluation, with additional SAIL results, we examine predictive usefulness, alignment with the gen-erating mechanism, and recovery of temporal structure as separate objectives. 
+
+# Related Work 
+
+Temporal distribution shift in health data. Clinical pre-diction models can degrade when patient mix, measure-ment, coding, or treatment changes between development and use (Subbaswamy and Saria 2020). Temporally parti-tioned EHR studies have therefore evaluated reweighting, adaptation, transfer learning, and pretrained representations (Guo et al. 2022, 2023; Lee, Yin, and Zhang 2023). Domain-generalisation methods instead learn across several source environments, although their benefits are inconsistent in clin-ical time-series and survival tasks (Li et al. 2018; Zhang et al. 2021; Pfisterer et al. 2022). These approaches primar-ily study transfer across environments. We explore where calendar context should act when temporal heterogeneity is already embedded within longitudinal histories. 
+
+Neural survival and multi-state histories. Neural exten-sions on survival modelling include competing-risk distri-butions, transition-specific networks, latent continuous-time dynamics, pseudo-value prediction, and multi-event trajec-tory likelihoods (Lee et al. 2018; Cottin et al. 2022; Groha, Schmon, and Gusev 2020; Rahman and Purushotham 2023; Lillelund et al. 2026; Men et al. 2026). To our knowledge, prior studies have not directly compared where absolute calendar context should enter a history-aware multi-state pipeline, or whether predictive gains correspond to faithful temporal recovery. 
+
+APC and semi-structured hazard models. Classical age–period–cohort models estimate additive temporal func-tions from event counts and person-time (Carstensen 2007). Because c = p − a, their separate levels and linear trends are not identifiable; nonlinear curvature and local contrasts are therefore natural identified targets (Holford 1983; Clay-ton and Schifflers 1987; Kuang, Nielsen, and Nielsen 2008). Prior neural APC work either supplies estimated APC func-tions to a predictor or recovers them post hoc from its predic-tions (Breeden and Leonova 2023; Wang et al. 2024). Semi-structured neural hazard models instead estimate structured additive effects jointly with a flexible neural component; piecewise-exponential formulations also support competing-risk and multi-state settings (Kopper et al. 2021, 2022). These formulations are not, by themselves, APC models: their structured terms do not jointly parameterise age, pe-riod, and cohort or address the resulting APC identification problem. We extend the semi-structured perspective by com-paring calendar conditioning at event representation, history interaction, and transition-intensity output within the same pipeline. Among our routes, the output-head formulation is APC-constrained and directly inspectable. 
+
+Time representation and interaction conditioning. 
+
+Time can enter a neural sequence model as a scalar, learned lookup, or continuous representation such as Time2Vec (Kazemi et al. 2019). Recent models represent absolute cal-endar time alongside relative intervals or condition history interactions on temporal context (Kang et al. 2026; Ma et al. 2026; Lee et al. 2025). Distribution-adaptive forecasting also learns separate lookback/horizon normalisation (Dish-TS; Fan et al. 2023) or timestamp-conditioned input/output affine transformations (APT; Li et al. 2025). Our study ex-amines structured APC conditioning across event represen-tation, history interaction, and transition-intensity routes in neural multi-state risk prediction, evaluating predictive per-formance and recovery of known temporal structure sepa-rately. 
+
+# Problem Formulation 
+
+Continuous-Time Multi-State Histories. Let Si(t) ∈S = {1, . . . , K } denote patient i’s clinical state at time 
+
+t, and let E ∈ { 0, 1}K×K be the directed adjacency matrix, where Ekℓ = 1 means that a transition from state k to state 
+
+ℓ is permitted. We write E = {(k, ℓ ) : Ekℓ = 1 } for all permitted transitions and E(k, ·) = {(k, ℓ ) : Ekℓ = 1 } for the outgoing row of state k. Before constructing the like-lihood, each patient’s follow-up is split whenever the state or covariates change and at the event or censoring time (Bender and Scheipl 2018). The resulting boundaries are 
+
+τi0 < τ i1 < · · · < τ iM i , where τi0 is the patient-specific entry time. If observation begins after the analysis origin, the likelihood is conditional on the patient having reached 
+
+si0 = Si(τi0). For m = 0 , . . . , M i − 1, define 
+
+Iim = [ τim , τ i,m +1 ), ∆τim = τi,m +1 − τim .
+
+We represent the record as 
+
+Di = {(τim , τ i,m +1 , s im , q i,m +1 , δ im , xim , mim )}Mi−1 
+
+> m=0
+
+.
+
+(1) Here sim = Si(τim ) ∈ S is the state at risk throughout 
+
+Iim , while xim and mim are the covariates and missingness indicators available at τim . If a transition occurs at τi,m +1 ,then δim = 1 and qi,m +1 is its destination; otherwise, δim =0 and qi,m +1 = sim by convention, including at censoring, without asserting a post-censoring state. For e = ( k, ℓ ) ∈ E ,
+
+yime = δim I{sim = k, q i,m +1 = ℓ}.
+
+Transition Intensities and Generator. Let Him contain the states, transitions, exposures, and covariates observed by 
+
+τim . For each permitted outgoing transition e = ( sim , q ), the model returns the positive transition intensity 
+
+λime = λe(τim | sim , xim , mim , Him ; θ) > 0. (2) The intensities define the generator Qim by 
+
+Qim,kℓ =
+
+
+
+λim, (k,ℓ ), k̸ = ℓ, (k, ℓ ) ∈ E ,
+
+0, k̸ = ℓ, (k, ℓ ) /∈ E ,
+
+− X
+
+> q:( k,q )∈E
+
+λim, (k,q ), k = ℓ. 
+
+(3) The generator is evaluated at the left boundary and held constant over Iim :
+
+Qi(t) = Qim , t ∈ Iim ,
+
+and recomputed at each observed interval boundary (Meira-Machado et al. 2009). Dependence on Him allows transition intensities to depend on the complete observed history rather than only the current state and covariates. Let λim collect the outgoing intensities for state sim , in the same order as 
+
+yim , and let 
+
+Λim = 1⊤λim = −Qim,s im sim 
+
+be the total exit rate. For event-observed histories, following the piecewise-exponential construction of Bender, Groll, and Scheipl (2018), the mean negative log-likelihood is 
+
+LNLL (θ) = 1
+
+N
+
+> N
+
+X
+
+> i=1
+> Mi−1
+
+X
+
+> m=0
+
+∆τim Λim 
+
+| {z }
+
+> exposure term
+
+− y⊤ 
+
+> im
+
+log λim 
+
+| {z }
+
+> observed-event term
+
+ .
+
+(4) 
+
+Forecasting from a landmark. At a landmark time t⋆,the observed history and covariates are frozen, while age and calendar period advance deterministically and cohort remains fixed (van Houwelingen 2007; van Houwelingen and Putter 2008). For forecast-cell width ∆u, let G = ⌈H/ ∆u⌉
+
+and 
+
+ug = t⋆ + min {g∆u, H }, g = 0 , . . . , G. 
+
+These boundaries partition the horizon into intervals 
+
+[ug , u g+1 ). At each ug , the generator Qig is reevaluated us-ing the frozen landmark information and the age and period at that boundary, then held constant over the interval. Thus, 
+
+Pi(t⋆, t ⋆ + H) = 
+
+−→YG−1 
+
+> g=0
+
+exp {(ug+1 − ug )Qig } , (5) where the product is ordered chronologically (Jackson 2011). Future events, measurements, and covariates are not ap-pended to the landmark history. 
+
+APC effects and identifiability. At interval m, age aim ,period pim , and cohort ci satisfy ci = pim − aim , so additive APC effects require identification constraints. We retain cen-tred age and net temporal drift as the two linear coordinates and constrain each nonlinear function to have zero mean and slope over its knot grid. 
+
+# Locations for Calendar Conditioning 
+
+We compare three calendar-conditioning routes within the same neural multi-state model, holding the backbone, non-temporal inputs, and likelihood fixed. nAPC r conditions event representations, nAPC a conditions interaction with prior history, and nAPC h adds an APC-constrained term to each transition intensity. Because each route requires a location-specific parameterisation, we compare mechanism-aligned conditioning families rather than architectural place-ment alone. Since c = p − a, only two APC coordinates are independent; for nAPC r and nAPC a , their joint use is predictive rather than an identified decomposition. We additionally evaluate nAPC r a h which activates all three conditioning routes and uses low-rank APC output head. 
+
+nAPCr: APC in the Event Representation. nAPC r at-taches the temporal context to each event before history en-coding. Let xAim = aim , xPim = pim , and xCim = ci. A separate continuous Time2Vec map, denoted TX , is applied to each standardized axis (Kazemi et al. 2019), and the pro-jected encodings are added to the APC-free token: 
+
+znAPCr  
+
+> im
+
+= z0 
+
+> im
+
++ X
+
+> X∈{ A,P,C }
+
+TX (xXim ). (6) This route targets changes in the meaning of the recorded history, such as a diagnosis code carrying different informa-tion under different coding regimes. Its temporal dependence remains distributed within the history representation. 
+
+nAPC-a: Calendar-Conditioned History Interaction. 
+
+nAPC a lets temporal context alter the information con-tributed by each historical token through value gating and additive attention-logit biases. The value-gating component modifies the value vector ( 2 in Figure 2): 
+
+evin =
+
+1 + tanh 
+
+X
+
+> j∈{ A,P,C }
+
+T Vj (xjin )
+
+ ⊙ vin . (7) The gate rescales each coordinate of the value vector, chang-ing what a historical event contributes once it is attended to. For attention head h, calendar context can also enter as an additive logit bias ( 1 in Figure 2). Specifically, we augment scaled dot-product attention (Vaswani et al. 2017) with ad-ditive temporal biases, related to distance-biased attention and temporal event attention (Press, Smith, and Lewis 2022; Zuo et al. 2020). Writing Mmn = 0 for n ≤ m and −∞ 
+
+otherwise, 
+
+ℓ(h) 
+
+> imn
+
+= eq(h)
+
+> im
+
+ ek(h)
+
+> in
+
+⊤
+
+√dk
+
++ Mmn 
+
++ Rh(∆ tmn )
+
+| {z }
+
+> recency
+
++ Eh(pin )
+
+| {z }
+
+> historical era
+
++ Ih(pim , p in )
+
+| {z }
+
+> cross-era interaction
+
+, (8) The recency term captures elapsed time, the historical-era term distinguishes events recorded in different calendar en-vironments, and the cross-era term allows the relevance of a past event to change with the period at which prediction is made. The interaction route can combine the value gate with recency, historical-era, and cross-era attention terms. The causal mask continues to exclude future tokens. 
+
+nAPC h : Transition-Specific APC Heads. nAPC hkeeps the temporal contribution separate from the neural Figure 2: Locations for calendar conditioning in the shared neural multi-state pipeline. Solid components are common to all models and dashed components show the temporal route. nAPC r conditions recorded-event representations, nAPC a conditions interaction with history, and nAPC h adds an explicit APC-constrained temporal contribution to the transition-intensity output. history score and introduces it directly at the transition-intensity output. Let η0 
+
+> ime
+
+= ge(Him , s im , zim , mim ) de-note the calendar-unaware neural predictor for transition e.The log-intensity is 
+
+log λime = η0 
+
+> ime
+
++ Dϕ,e (aim , p im , c i), (9) where 
+
+Dϕ,e (aim ,p im , c i) = dAe azim + dTe pzim 
+
++ f ◦
+
+> e,A
+
+(aim ) + f ◦ 
+
+> e,P
+
+(pim ) + f ◦ 
+
+> e,C
+
+(ci). (10) Here A, P , and C denote the age, period, and cohort axes, and azim and pzim are centred and standardised age and period coordinates. Each nonlinear function f ◦ 
+
+> e,j
+
+, for j ∈ { A, P, C },is represented by its values on a fixed knot grid and evaluated between knots by linear interpolation. Because c = p−a, the separate levels and linear trends of the three APC axes are not identifiable. We therefore retain two transition-specific linear coordinates, dAe and dTe , where the latter represents estimable net linear temporal drift, and constrain each nonlinear curve to have zero mean and zero linear slope over its knot grid. Let 
+
+Cj : RKj → RKj denote the residual-making operator that subtracts the least-squares constant and linear trend on the axis-j knot grid. The resulting functions are identified with respect to the APC level-and-linear-trend aliasing within the additive head, rather than as a unique causal decomposition of age, period, and cohort. These constraints do not guarantee unique allocation of calendar-associated signal between the additive head and the flexible neural history score. We consider two parameterisations of the nonlinear curves within the nAPC h family. The independent variant, denoted 
+
+nAPC H -Ind , assigns a separate coefficient vector θje ∈
+
+RKj to every transition and APC axis; its entries are the function values at the Kj knots (equivalently, coefficients of the piecewise-linear hat basis): 
+
+f ◦ 
+
+> e,j
+
+= Cj
+
+ θje
+
+ . (11) Here f ◦ 
+
+> e,j
+
+stores the projected curve values, and the scalar 
+
+f ◦ 
+
+> e,j
+
+(·) in Equation (10) is their piecewise-linear interpolant. This is the neural-history GAM construction: an unrestricted neural history score is combined with independent transition-specific additive APC smooths. The low-rank variant, denoted nAPC H -LR , instead shares nonlinear curvature across transitions. For each APC axis j, the model learns Rj shared component-value vec-tors bjr ∈ RKj , constructed by integrating learned second differences. The curve for transition e is 
+
+f ◦ 
+
+> e,j
+
+= Cj
+
+
+
+> Rj
+
+X
+
+> r=1
+
+wjer bjr + ϵje
+
+ , (12) following the latent-function construction of rank-reduced GAMs (Lin, Lian, and Liang 2019). The scalar wjer deter-mines the contribution of shared component r to transition 
+
+e, while ϵje ∈ RKj provides a transition-specific correction at each knot. Setting ϵje = 0 imposes strictly rank-Rj curva-ture. Allowing penalised corrections gives a shared low-rank component with limited transition-specific departure. The residual is not subject to a hard subspace constraint, so this is a low-rank-plus-shrinkage parameterisation rather than an algebraically identified matrix factorisation: in principle, the shared component could be set to zero and absorbed by ϵje.The λϵ penalty below discourages precisely that allocation. For nAPC H -LR , the auxiliary penalty for axis j is 
+
+L(j)aux = λw mean e,r 
+
+(wjer )2 + λϵ mean e,k 
+
+h
+
+(ϵje,k )2i
+
++ λs mean e,k 
+
+h ∆2f ◦
+
+> e,j,k
+
+2i
+
+,
+
+(13) where f ◦ 
+
+> e,j,k
+
+is the final projected curve value at knot k. The first term regularises the transition-specific mixture weights, the second shrinks deviations from the shared low-rank component towards zero, and the third controls the rough-ness of the final transition-specific curves through a dis-crete second-difference penalty (Eilers and Marx 1996). For 
+
+nAPC H -Ind , only the final roughness penalty is applied to each independently estimated curve. Interpretation is based on the final transition-specific functions f ◦ 
+
+> e,j
+
+, rather than on the individual shared components bjr , whose signs, ordering, and scales are not uniquely identified. 
+
+# Experiments 
+
+We evaluate known-truth simulations and three health datasets using time-respecting prediction protocols. Sim-ulations cover transition-rate (outcome), latent-covariate-distribution, and covariate-effect (concept) drift; the com-parisons reported here use smooth profiles in five indepen-dent populations of 20,000 patients. Each population uses one selected fit: pre-2020 partition 0 is validation and the other four partitions are training, without a subsequent all-development refit. All patients active in a transient state at 2020 enter future evaluation, including patients observed dur-ing development; future outcomes are held out. Landmark occupancy forecasts freeze observed clinical history and co-variates, advance age and period at fixed cohort, and re-query each candidate source state on quarter-year cells over 0–2 years. HRS and SHARE provide the primary real-data evaluation. The Health and Retirement Study (HRS) and Sur-vey of Health, Ageing and Retirement in Europe (SHARE) (Sonnega et al. 2014; Börsch-Supan et al. 2013) forecast robust health, instrumental-activity disability, basic-activity disability, and death at recorded assessments. At each cutoff (2020 or 2022), one participant fold is held out for test, the next for pre-cutoff validation, and three for training; prepro-cessing and model selection use pre-cutoff data only. The neural models use dimension 48, four attention heads, two layers, dropout .1, batch size 128, AdamW learning rate .001, weight decay 2 × 10 −5, clipping at 10, and pre-cutoff val-idation stopping within 100 epochs. Training samples one target per SHARE participant and up to two per HRS par-ticipant, with eligible prior histories; no final training-plus-validation refit is performed. Models use the censored panel-observation likelihood, propagating generators on half-year cells. Forecasts freeze each person’s pre-cutoff history and use all available later recorded assessments, through 2023 for HRS and 2022 for SHARE. These are not fixed two-year individual horizons. At cutoff 2020, the scored HRS and SHARE populations contain 17,515 participants/29,958 assessments and 63,338/82,287, respectively; at cutoff 2022 they contain 13,888/13,888 and 45,049/45,049. The cutoff panels contain different eligible populations and are not paired with one another. All methods within a dataset/cutoff score the same held-out participants and assessment end-points. These assessment-conditioned endpoints are not a complete-population mortality surveillance target. SAIL uses three patient folds and a 2017 cutoff (Ford et al. 2009). The scenario labelled covariate drift changes the period-dependent distribution of a latent covariate Z, while holding the outcome rule conditional on Z fixed. Models observe noisy measurements X. Consequently, changing P (Z | p)
+
+can also change P (Y | X, p ); this is latent covariate drift, not a claim of pure covariate shift with invariant P (Y | X).The concept-drift scenario additionally changes the latent covariate–outcome relationship. For baselines, Age only uses the shared neural history backbone with age but without period or cohort condition-ing. APC-GAM is a separately fitted, history-free additive log-intensity model with covariate and APC terms. It uses an event likelihood for simulations and a panel likelihood for HRS/SHARE; its design, penalties, and smoothing se-lection differ from the neural models. Following temporal recalibration for survival and competing-risk models (Booth et al. 2020, 2023), we freeze the Age-only model and es-timate either transition-specific intercepts or intercepts and calibration slopes from recent completed observations. The former updates overall transition rates; the latter also rescales predicted risk contrasts (van Houwelingen 2000). For clini-cal cutoff T , the T − 2-base I/I+S rows adapt frozen earlier Age models on recently completed pre-cutoff segments; the 
+
+T -base I+S row adapts the same-cutoff Age model. I fixes slope to one; I+S estimates transition intercepts and slopes with Gaussian penalties. The clinical nine-edge panel GAM selects smoothing using completed frozen-origin temporal validation and holds its full fitted period contribution, linear and nonlinear, at the training boundary outside support, for both datasets and cutoffs. Synthetic recalibration instead uses an Age base trained before 2018 and completed 2018–2020 adaptation observations; it is not fitted on top of the table’s pre-2020 Age checkpoint. Forecasting is assessed using NLL, Brier score, AU-ROC, and calibration metrics appropriate to each target. For HRS/SHARE, predictions from five disjoint test folds are pooled, with equal total scoring weight per partici-pant: participant i has weight 1/N , split as 1/(N n i) over their ni assessment endpoints. AUROC, tied-score aver-age precision (AUPRC), and ten-equal-width-bin ECE are macro-averaged across four states; NLL is mean negative log observed endpoint-state probability, and Brier sums squared occupancy error across states (range 0–2). Ta-ble 2 daggers indicate favorable two-sided paired participant-cluster Wald tests against Age (unadjusted p < . 05 ), con-ditional on fitted models. Analytic score influences are summed within participant before forming paired standard errors; 95% Wald intervals are the difference ±1.96 stan-dard errors. AUROC tie groups and ECE bins are fixed, and nonregular ECE cases receive no significance mark-ers. These first-order comparisons exclude repeated training and exploratory model-selection uncertainty. For the high-lighted 2020-cutoff NLL comparisons, Method minus Age is −0.05919 (95% CI [−0.06469 , −0.05369] ) for HRS head-LR and −0.01173 ([−0.01310 , −0.01035] ) for SHARE com-bined conditioning. Synthetic metrics distinguish one-year death AUROC/O/E, patient-mean all-transition event NLL, and IPCW full-state IBS integrated over 0–2 years and di-vided by two. Event NLL conditions on observed post-cutoff history prefixes (Eq. (4)); it is distinct from the frozen-origin occupancy forecast and freezes the clinical covariate while averaging sequence loss per patient. IPCW IBS uses the trapezoidal rule on 0, . 25 , . . . , 2, zero time-zero Brier, and Outcome drift Covariate drift Concept drift Method AUROC                                                                                                         
+
+> ↑
+> Event NLL
+> ↓
+> IBS
+> ↓O/E
+> →1
+> Ctr.
+> ↓
+> AUROC
+> ↑
+> Event NLL
+> ↓
+> IBS
+> ↓O/E
+> →1
+> Ctr.
+> ↓
+> AUROC
+> ↑
+> Event NLL
+> ↓
+> IBS
+> ↓O/E
+> →1
+> Ctr.
+> ↓
+> Age only 0.772 1.281 0.276 0.105 0.823 0.746 1.150 0.252 0.453 0.319 0.599 1.401 0.318 0.274 0.670
+> nAPC r0.766 1.051 0.235 1.082 0.280 0.743 1.102 0.246 0.944 0.298 0.775 1.213 0.273 1.016 0.271
+> nAPC a0.784 1.049 0.235 1.163 0.255 0.756 1.098 0.245 0.973 0.269 0.778 1.212 0.273 1.139 0.204
+> nAPC h-LR 0.798 1.054 0.235 1.832 0.233 0.760 1.108 0.246 0.664 0.238 0.610 1.273 0.279 1.316 0.226
+> nAPC h-Ind 0.800 1.104 0.241 0.351 0.223 0.757 1.168 0.256 0.407 0.234 0.590 1.325 0.293 0.561 0.245
+> nAPC r a h 0.779 1.051 0.235 1.065 0.228 0.754 1.100 0.246 0.861 0.236 0.784 1.210 0.273 1.113 0.177
+> APC-GAM 0.778 1.155 0.249 0.185 0.577 0.755 1.221 0.269 0.278 0.236 0.671 1.289 0.286 0.440 0.468 Recal. I 0.760 1.054 0.235 0.790 0.837 0.726 1.128 0.248 0.568 0.345 0.542 1.297 0.285 0.760 0.683 Recal. I+S 0.756 1.059 0.235 0.802 0.789 0.724 1.126 0.248 0.625 0.334 0.616 1.251 0.278 0.797 0.731
+
+Table 1: Smooth-profile synthetic results from five independent 20,000-patient populations, using one selected temporal-holdout fit per method and population. I/I+S denote intercept/intercept+slope recalibration. Values are population means; bold identifies the best unrounded mean, without significance markings. AUROC and O/E concern one-year death risk; event NLL is the patient-mean all-transition post-cutoff sequence loss; IBS is the IPCW full-state Brier integral over 0–2 years, divided by two. Ctr. measures supported complete-model trajectory recovery, separately from direct head-component recovery. Forecast and recovery scores use the same saved checkpoints. division by two; censoring weights use pre-cutoff develop-ment data and the full test denominator. Table 1 reports de-scriptive population means, with boldface for numerical best means and no inferential markers. SAIL results are descrip-tive three-fold means; no significance markers are inferred from the aggregate summaries alone. Endpoint Brier scores and time-integrated Brier scores are labelled separately. Synthetic recovery queries complete-model log intensities on identical supported five-token histories, with half-year token spacing and a = p − c at every token. Mortality-macro responses first average the three transient-to-death log intensities. Longitudinal probes fix cohort 1950 and vary current period over 2012–2019.5 in half-year steps; cross-sectional probes fix current period 2019.5 and vary cohort over 1938–1972 in two-year steps. The historical token win-dow moves consistently with every query. Fitted and refer-ence responses receive the same discrete centring and least-squares linear detrending on each query grid. Ctr. averages absolute errors of four band-versus-control contrasts: P +
+
+uses 2014 ≤ p < 2017 , P − uses p ≥ 2018 on the lon-gitudinal grid, C+ uses 1944 ≤ c < 1956 , and C− uses 
+
+1958 ≤ c < 1970 on the cross-sectional grid; each axis uses one common control set containing the queried coor-dinates outside the union of its positive and negative bands. The latent-covariate reference uses the stipulated Gaussian AR(1) posterior given five observed x = 0 measurements, without additional survival/state-history filtering; it is a con-trolled generator-response reference, not an exact full-history Bayes oracle. These known-truth comparisons apply only to synthetic data. Explicit heads additionally expose inspectable component curves, while representation and attention routes are compared through complete-model responses. 
+
+Synthetic forecasting and recovery. Table 1 shows that the preferred route depends on mechanism and metric. In Outcome-smooth, attention conditioning has the lowest event NLL (1.049) and IBS (.235), whereas the independent head has the highest death AUROC (.800) and lowest trajectory Ctr. In Concept-smooth, representation, attention, and com-bined conditioning improve proper losses over the additive heads; the combined model has the lowest NLL, IBS, and Ctr. In latent Covariate-smooth, attention has the lowest proper losses, while the independent head has lower Ctr. but worse NLL/IBS than Age. Calendar conditioning therefore does not uniformly improve every score. Forecasting and tempo-ral recovery are reported separately: a lower Ctr. does not establish better probabilistic prediction. Recent-window re-calibration can update transition-specific rates or rescale pre-dicted contrasts, but cannot generally represent a changing history–outcome relationship. 
+
+Real-data forecasting. HRS and SHARE provide positive, metric-dependent forecasting evidence (Table 2). At cutoff 2020, HRS head-LR reduces NLL/Brier from .772/.393 to .713/.364, increases macro AUROC/AUPRC from .791/.477 to .811/.515, and reduces ECE from .038 to .009. SHARE combined conditioning reduces NLL/Brier from .634/.316 to .622/.310 and ECE from .019 to .007, with smaller AU-ROC/AUPRC gains (.805/.463 to .808/.467). All five com-parisons in each example have favorable nominal paired tests against Age. Proper-score gains also occur at cutoff 2022, but SHARE discrimination changes are small and not con-sistently significant. Recalibration and GAM are useful con-trols; no route dominates every comparator and metric. As additional dated transport evidence, unchanged 2018 models evaluated on April 2020–2021 assessments give HRS NLL/Brier .811/.411 to .723/.364 (head-LR), and SHARE .716/.359 to .696/.345 (representation). This re-striction contains 14,174 HRS and 15,028 SHARE partic-ipants/endpoints, with median durations from the last clin-ical origin of 4.0 and 4.5 years, respectively. This post hoc calendar-window restriction changes the target population; it is not combined with the main-table tests or interpreted as causal COVID-19 identification or a two-year individual forecast. The three-fold SAIL results likewise show metric-dependent benefits. Relative to Age-only, representation con-HRS SHARE Method AUROC ↑ NLL ↓ Brier ↓ AUPRC ↑ ECE ↓ AUROC ↑ NLL ↓ Brier ↓ AUPRC ↑ ECE ↓
+
+Cutoff 2020.0 Age only 0.791 0.772 0.393 0.477 0.038 0.805 0.634 0.316 0.463 0.019 nAPC-r 0.811 † 0.734 † 0.371 † 0.513 † 0.024 † 0.807 † 0.623 † 0.310 † 0.465 † 0.005 †
+
+nAPC-a 0.805 † 0.732 † 0.374 † 0.501 † 0.014 † 0.806 0.627 † 0.312 † 0.463 0.010 †
+
+nAPC-h (LR) 0.811 † 0.713 † 0.364 † 0.515 † 0.009 † 0.806 † 0.625 † 0.310 † 0.465 † 0.008 †
+
+nAPC-h (Ind.) 0.806 † 0.727 † 0.372 † 0.504 † 0.019 † 0.806 0.627 † 0.311 † 0.462 0.010 †
+
+nAPC-r+a+h 0.809 † 0.722 † 0.369 † 0.509 † 0.011 † 0.808 † 0.622 † 0.310 † 0.467 † 0.007 †
+
+Recal. I ( T −2 base) 0.794 † 0.813 0.395 0.470 0.036 0.808 † 0.627 † 0.311 † 0.469 † 0.013 †
+
+Recal. I+S ( T −2 base) 0.795 † 0.769 0.386 † 0.465 0.027 † 0.808 † 0.625 † 0.311 † 0.470 † 0.012 †
+
+APC panel GAM 0.786 0.745 † 0.381 † 0.490 † 0.019 † 0.796 0.640 0.317 0.455 0.012 †
+
+Recal. I+S ( T base) 0.793 † 0.788 0.385 † 0.478 0.032 † 0.807 † 0.625 † 0.310 † 0.469 † 0.011 †
+
+Cutoff 2022.0 Age only 0.817 0.698 0.352 0.515 0.031 0.820 0.578 0.285 0.474 0.022 nAPC-r 0.826 † 0.675 † 0.340 † 0.530 † 0.022 † 0.820 0.569 † 0.280 † 0.474 0.013 †
+
+nAPC-a 0.829 † 0.668 † 0.338 † 0.533 † 0.020 † 0.820 0.571 † 0.281 † 0.474 0.014 †
+
+nAPC-h (LR) 0.829 † 0.658 † 0.334 † 0.539 † 0.011 † 0.820 0.567 † 0.279 † 0.476 0.011 †
+
+nAPC-h (Ind.) 0.830 † 0.657 † 0.333 † 0.538 † 0.013 † 0.819 0.568 † 0.279 † 0.476 0.011 †
+
+nAPC-r+a+h 0.828 † 0.665 † 0.338 † 0.534 † 0.016 † 0.820 0.567 † 0.279 † 0.473 0.011 †
+
+Recal. I ( T −2 base) 0.807 0.771 0.358 0.498 0.035 0.817 0.570 † 0.279 † 0.472 0.009 †
+
+Recal. I+S ( T −2 base) 0.812 0.705 0.350 0.490 0.019 † 0.817 0.569 † 0.279 † 0.472 0.007 †
+
+APC panel GAM 0.791 0.701 0.354 0.501 0.013 † 0.813 0.574 † 0.282 † 0.466 0.009 †
+
+Recal. I+S ( T base) 0.815 0.713 0.347 † 0.508 0.026 0.818 0.570 † 0.280 † 0.473 0.008 †
+
+Table 2: Forecasting recorded four-state health at all available post-cutoff assessments from frozen histories. Scores pool five held-out participant folds with equal total weight per participant; AUROC, AUPRC and ECE are macro-averaged across states. Brier is summed occupancy error, not IBS. Recent pre-cutoff recalibration I/I+S uses the stated base-training cutoff. The history-free APC panel GAM holds the fitted period contribution at its boundary outside training support. Bold: numerical best within each dataset/cutoff. †: favorable unadjusted p < 0.05 versus Age using existing two-sided paired participant-cluster Wald tests, conditional on fitted models; these tests omit repeated-training uncertainty. Full counts and protocol are given in the text. 
+
+Method AUROC ↑ NLL ↓ IBS ↓ ECE ↓
+
+Age only 0.8122 0.1829 0.0452 0.0071 
+
+nAPC r 0.8771 0.1837 0.0446 0.0159 
+
+nAPC a (value) 0.8510 0.1676 0.0436 0.0067 
+
+nAPC h 0.8321 0.1910 0.0511 0.0045 
+
+nAPC r a h 0.8697 0.1745 0.0436 0.0105 APC-GAM 0.8379 0.1849 0.0506 0.0040 
+
+Neural-history GAM 0.8749 0.1955 0.0463 0.0208 
+
+Table 3: SAIL three-fold mean scores. Bold denotes the nu-merical best mean; no inferential significance is assigned from aggregate summaries. The cohort-specific NLL and re-ported IBS are distinct from the HRS/SHARE assessment scores. ditioning increased AUROC from .8122 to .8771; atten-tion/value conditioning reduced NLL from .18285 to .16761 and IBS from .04521 to .04364. The combined route had IBS .04360, while the additive APC GAM had the lowest ECE (.00401). These descriptive results do not identify a uniformly superior route. 
+
+# Discussion 
+
+Longitudinal records are temporally heterogeneous not only between model development and deployment, but also within individual patient histories. Our results support three main conclusions. First, absolute calendar context can improve forecasting and calibration. Second, mechanism-aligned con-ditioning families perform differently depending on how tem-poral variation enters the data. Third, predictive improvement does not necessarily imply faithful recovery of the underly-ing temporal structure. Calendar context should therefore be treated as an explicit modelling choice, rather than as a generic added covariate. The simulations show that mechanism alignment is a hy-pothesis about useful model structure, rather than a guar-antee of forecasting superiority. In these experiments, the strongest route depends on the drift profile and metric, and lower contrast error need not imply better probabilistic fore-casts. Recent-window recalibration changes current transi-tion rates or rescales existing risk contrasts; it cannot gener-ally represent a history–period interaction. Candidate routes should therefore be compared on held-out temporal predic-tion rather than selected from their architectural labels. The three neural routes encode corresponding assump-tions. nAPC r allows the meaning of a recorded event to Figure 3: Explicit APC-head components in Outcome-smooth. Panels show centred, detrended nonlinear age, pe-riod and cohort log-intensity terms, averaged across the three transient-to-death transitions. Lines are means across five in-dependent populations; bands show one sample population SD. Combined shows its H component only. The planted age law is linear, hence its nonlinear departure is zero; linear co-efficients are not shown. These components do not uniquely allocate temporal signal between the head and neural history score. depend on its era of observation. nAPC a allows the contri-bution of prior history to depend on both the historical and forecast periods. nAPC h instead adds an explicit current-time contribution to each transition intensity. These routes are not interchangeable, and a combined model need not dom-inate when the data are generated primarily by one mech-anism. The combined model has the capacity to represent several mechanisms simultaneously, but at the cost of greater capacity and weaker attribution. Predictive performance and temporal recovery also mea-sure different properties. Prediction scores assess future state probabilities or observed event sequences; recovery asks whether controlled model responses reproduce planted tem-poral structure. Representation or interaction conditioning 
+
+Figure 4: Supported complete-model responses in Outcome-smooth. Every token of each standardized five-token probe obeys a = p − c. (a) Joint age/period advancement at cohort 1950; (b) joint age/cohort variation at period 2019.5. Lines show detrended log-intensity responses averaged across the three death transitions and five independent populations; bands show one sample population SD. The standardized historical token window moves with each query; this is not a locked-history forecast. may improve prediction without defining a separable tem-poral curve. Conversely, an additive head may recover con-trasts while omitting interactions required for the best fore-casts. Neither objective substitutes for the other. Table 1 re-ports complete-model contrast errors, while Figures 3 and 4 show explicit components and supported complete-model responses. Among the three routes, nAPC h provides the clear-est basis for direct inspection. Its constraints resolve level and linear-trend aliasing within the explicit APC head, with the two estimable linear directions parameterised sepa-rately. They do not, however, uniquely allocate all calendar-associated signal between that head and the flexible neural history score. The imperfect recovery in Figure 3 illustrates this distinction: the estimated curves are inspectable model components, not unique causal or generative decompositions. Likewise, the shared components of nAPC H -LR are not in-dividually identified; interpretation should remain attached to the final transition-specific curves. Figure 4 complements these explicit components with complete-model supported-history probes. The longitudi-nal probe advances age and period at fixed cohort, shifting the five-token history consistently. The cross-sectional probe fixes current period and varies age and cohort together. Both preserve a = p − c at every token and compare identically detrended fitted and reference responses. They measure joint temporal responses, not an isolated period effect, a frozen-record forecast, or a causal contrast. The main post-cutoff experiments also require a particular form of extrapolation. The future date is known, but its as-sociation with risk must be learned from variation observed before the cutoff. A genuinely new shock beginning entirely after that cutoff cannot be inferred from calendar coordinates alone. Moreover, the conditioning routes impose different extrapolation behaviour: knot-based APC functions are held at their boundary values, whereas continuous neural encod-ings and attention terms are evaluated at future standardised coordinates. Landmark occupancy forecasts hold observed history and clinical covariates fixed, isolating calendar con-ditioning from uncertainty about future measurements; they are not full simulations of subsequent patient histories. This restriction does not apply to event NLL, which conditions on observed post-cutoff history prefixes. The multi-state formulation reveals differences that may be obscured by terminal-outcome metrics. Models with similar mortality or dementia risk can imply different intermedi-ate pathways and transition-specific calibration. Transition-level evaluation is therefore useful when the clinical pathway, rather than only the final state, is of interest. HRS and SHARE extend the evaluation to dated, tempo-rally ordered clinical transport, including assessments after the onset of COVID-19. They provide evidence that calen-dar conditioning can improve forecasting in these cohorts, without establishing that the pandemic caused the observed gains. None of these analyses establishes a universally pre-ferred conditioning route or identifies the mechanism of drift from the winning architecture. Several limitations qualify these conclusions. The APC constraints provide statistical, not causal, identification, and estimates may be unstable in sparse Lexis regions. Because the routes use location-specific parameterisations, we com-pare mechanism-aligned model families rather than identical function classes or parameter budgets. The simulations do not cover all forms of nonstationarity, and cohort recovery is assessed only for the planted structures. The dated clinical evaluations do not identify the causal effect of a particular exogenous disruption, and a winning conditioning route is not a formal diagnosis of the drift mechanism. As longitudinal records span more clinical eras, ignoring calendar context may obscure meaningful temporal varia-tion or make transient system-level changes appear persis-tent. Our results do not support a universally preferred ar-chitecture. When the mechanism is unknown, compare Age-only, recent-window recalibration, GAM, and the calendar routes using a later validation interval whose outcomes are completed before deployment; choose by a prespecified fore-casting metric such as NLL, then commit the route before evaluating future outcomes. Domain knowledge and curve inspection can guide the candidate set, but do not replace temporal validation or formally identify the source of drift. This selection procedure does not predict an entirely unseen future shock. 
+
+# References 
+
+Agniel, D.; Kohane, I. S.; and Weber, G. M. 2018. Biases in Electronic Health Record Data Due to Processes Within the Healthcare System: Retrospective Observational Study. 
+
+BMJ , 361: k1479. Bender, A.; Groll, A.; and Scheipl, F. 2018. A General-ized Additive Model Approach to Time-to-Event Analysis. 
+
+Statistical Modelling , 18(3–4): 299–321. Bender, A.; and Scheipl, F. 2018. pammtools: Piece-Wise Exponential Additive Mixed Modeling Tools. arXiv:1806.01042. Booth, S.; Mozumder, S. I.; Archer, L.; Ensor, J.; Riley, R. D.; Lambert, P. C.; and Rutherford, M. J. 2023. Using Temporal Recalibration to Improve the Calibration of Risk Prediction Models in Competing Risk Settings When There Are Trends in Survival over Time. Statistics in Medicine ,42(27): 5007–5024. Booth, S.; Riley, R. D.; Ensor, J.; Lambert, P. C.; and Ruther-ford, M. J. 2020. Temporal Recalibration for Improving Prognostic Model Development and Risk Predictions in Set-tings Where Survival Is Improving over Time. International Journal of Epidemiology , 49(4): 1316–1325. Börsch-Supan, A.; Brandt, M.; Hunkler, C.; Kneip, T.; Ko-rbmacher, J.; Malter, F.; Schaan, B.; Stuck, S.; and Zuber, S. 2013. Data Resource Profile: The Survey of Health, Ageing and Retirement in Europe (SHARE). International Journal of Epidemiology , 42(4): 992–1001. Breeden, J. L.; and Leonova, Y. 2023. Stabilizing Machine Learning Models with Age-Period-Cohort Inputs for Scoring and Stress Testing. Frontiers in Applied Mathematics and Statistics , 9. Carrasco-Ribelles, L. A.; Llanes-Jurado, J.; Gallego-Moll, C.; Cabrera-Bean, M.; Monteagudo-Zaragoza, M.; Violán, C.; and Zabaleta-del Olmo, E. 2023. Prediction Models Using Artificial Intelligence and Longitudinal Data from Electronic Health Records: A Systematic Methodological Review. Journal of the American Medical Informatics Asso-ciation , 30(12): 2072–2082. Carstensen, B. 2007. Age-Period-Cohort Models for the Lexis Diagram. Statistics in Medicine , 26(15): 3018–3045. Clayton, D.; and Schifflers, E. 1987. Models for Temporal Variation in Cancer Rates. II: Age-Period-Cohort Models. 
+
+Statistics in Medicine , 6(4): 469–481. Cottin, A.; Pecuchet, N.; Zulian, M.; Guilloux, A.; and Kat-sahian, S. 2022. IDNetwork: A Deep Illness-Death Net-work Based on Multi-State Event History Process for Disease Prognostication. Statistics in Medicine , 41(9): 1573–1598. Eilers, P. H. C.; and Marx, B. D. 1996. Flexible Smoothing with B-Splines and Penalties. Statistical Science , 11(2): 89– 121. Fan, W.; Wang, P.; Wang, D.; Wang, D.; Zhou, Y.; and Fu, Y. 2023. Dish-TS: A General Paradigm for Alleviating Dis-tribution Shift in Time Series Forecasting. Proceedings of the AAAI Conference on Artificial Intelligence , 37(6): 7522– 7529. Ford, D. V.; Jones, K. H.; Verplancke, J.-P.; Lyons, R. A.; John, G.; Brown, G.; Brooks, C. J.; Thompson, S.; Bodger, O.; Couch, T.; and Leake, K. 2009. The SAIL Databank: Building a National Architecture for E-Health Research and Evaluation. BMC Health Services Research , 9: 157. Groha, S.; Schmon, S. M.; and Gusev, A. 2020. A General Framework for Survival Analysis and Multi-State Modelling. arXiv:2006.04893. Guo, L. L.; Pfohl, S. R.; Fries, J.; Johnson, A. E. W.; Posada, J.; Aftandilian, C.; Shah, N.; and Sung, L. 2022. Evaluation of Domain Generalization and Adaptation on Improving Model Robustness to Temporal Dataset Shift in Clinical Medicine. 
+
+Scientific Reports , 12: 2726. Guo, L. L.; Steinberg, E.; Fleming, S. L.; Posada, J.; Lem-mon, J.; Pfohl, S. R.; Shah, N.; Fries, J.; and Sung, L. 2023. EHR Foundation Models Improve Robustness in the Pres-ence of Temporal Distribution Shift. Scientific Reports , 13: 3767. Holford, T. R. 1983. The Estimation of Age, Period and Cohort Effects for Vital Rates. Biometrics , 39(2): 311–324. Jackson, C. H. 2011. Multi-State Models for Panel Data: The msm Package for R. Journal of Statistical Software , 38(8): 1–28. Kang, B. G.; Ahn, J.; Han, H.; and Yoon, S. 2026. Time-Conditioned Foreseeing: An EHR-Specific Founda-tion Model for Irregular Dynamics and Calendrical Time. In Forty-third International Conference on Machine Learn-ing .Kazemi, S. M.; Goel, R.; Eghbali, S.; Ramanan, J.; Sahota, J.; Thakur, S.; Wu, S.; Smyth, C.; Poupart, P.; and Brubaker, M. 2019. Time2Vec: Learning a Vector Representation of Time. arXiv:1907.05321. Kopper, P.; Pölsterl, S.; Wachinger, C.; Bischl, B.; Bender, A.; and Rügamer, D. 2021. Semi-Structured Deep Piecewise Ex-ponential Models. In Proceedings of the AAAI Spring Sympo-sium on Survival Prediction—Algorithms, Challenges, and Applications , volume 146 of Proceedings of Machine Learn-ing Research , 40–53. PMLR. Kopper, P.; Wiegrebe, S.; Bischl, B.; Bender, A.; and Rügamer, D. 2022. DeepPAMM: Deep Piecewise Exponen-tial Additive Mixed Models for Complex Hazard Structures in Survival Analysis. In Advances in Knowledge Discovery and Data Mining , volume 13281 of Lecture Notes in Com-puter Science , 249–261. Springer. Kuang, D.; Nielsen, B.; and Nielsen, J. P. 2008. Identification of the Age-Period-Cohort Model and the Extended Chain-Ladder Model. Biometrika , 95(4): 979–986. Lee, C.; Zame, W. R.; Yoon, J.; and van der Schaar, M. 2018. DeepHit: A Deep Learning Approach to Survival Analysis with Competing Risks. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 32, 2314–2321. Lee, S.; Park, S.; Kim, J.; Yoon, M.; and Lee, J. 2025. En-hancing Time Awareness in Generative Recommendation. In Christodoulopoulos, C.; Chakraborty, T.; Rose, C.; and Peng, V., eds., Findings of the Association for Computational Lin-guistics: EMNLP 2025 , 23917–23933. Suzhou, China: As-sociation for Computational Linguistics. Lee, S.; Yin, C.; and Zhang, P. 2023. Stable Clinical Risk Prediction Against Distribution Shift in Electronic Health Records. Patterns , 4(9): 100828. Li, D.; Yang, Y.; Song, Y.-Z.; and Hospedales, T. M. 2018. Learning to Generalize: Meta-Learning for Domain General-ization. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 32, 3490–3497. Li, Y.; Shao, Z.; Yu, C.; Fu, Y.; Sun, T.; Xu, Y.; and Wang, F. 2025. APT: Affine Prototype-Timestamp For Time Se-ries Forecasting Under Distribution Shift. arXiv preprint arXiv:2511.12945v1 . 17 November 2025. Lillelund, C. M.; Gharari Foomani, A. H.; Sun, W.; Qi, S.-a.; Greiner, R.; and The Pooled Resource Open-Access ALS Clinical Trials Consortium (PRO-ACT). 2026. MENSA: A Multi-Event Network for Survival Analysis with Trajectory-Based Likelihood Estimation. In Proceedings of the Fifth Machine Learning for Health Symposium , volume 297 of Proceedings of Machine Learning Research , 543–571. PMLR. Lin, H.; Lian, H.; and Liang, H. 2019. Rank Reduction for High-Dimensional Generalized Additive Models. Journal of Multivariate Analysis , 173: 672–684. Ma, J.; Huang, Q.; Ma, H.; Wang, G.; Huang, S.; Zhou, Z.; Wang, P.; Wang, X.; Wang, B.; and Wang, Y. 2026. PHAT: Modeling Period Heterogeneity for Multivariate Time Series Forecasting. In The Fourteenth International Conference on Learning Representations .Meira-Machado, L.; de Uña-Álvarez, J.; Cadarso-Suárez, C.; and Andersen, P. K. 2009. Multi-State Models for the Anal-ysis of Time-to-Event Data. Statistical Methods in Medical Research , 18(2): 195–222. Men, J.; Liu, H.; Tang, Y.; You, J.; Dong, J. J.; and Cao, J. 2026. FunCQNet: A Functional Censored Quantile Neural Network for Predicting Long-Term Post-Transplant Kidney Survival. In Proceedings of the 43rd International Confer-ence on Machine Learning .Nestor, B.; McDermott, M. B. A.; Boag, W.; Berner, G.; Nau-mann, T.; Hughes, M. C.; Goldenberg, A.; and Ghassemi, M. 2019. Feature Robustness in Non-Stationary Health Records: Caveats to Deployable Model Performance in Common Clin-ical Machine Learning Tasks. In Proceedings of the 4th Machine Learning for Healthcare Conference , volume 106 of Proceedings of Machine Learning Research , 381–405. PMLR. Pfisterer, F.; Harbron, C.; Jansen, G.; and Xu, T. 2022. Eval-uating Domain Generalization for Survival Analysis in Clin-ical Studies. In Proceedings of the Conference on Health, Inference, and Learning , volume 174 of Proceedings of Ma-chine Learning Research , 32–47. Press, O.; Smith, N. A.; and Lewis, M. 2022. Train Short, Test Long: Attention with Linear Biases Enables Input Length Ex-trapolation. In International Conference on Learning Rep-resentations .Rahman, M. M.; and Purushotham, S. 2023. Multi-State Survival Analysis Using Pseudo Value-Based Deep Neural Networks. In Proceedings of the 2023 SIAM International Conference on Data Mining , 757–765. SIAM. Sonnega, A.; Faul, J. D.; Ofstedal, M. B.; Langa, K. M.; Phillips, J. W. R.; and Weir, D. R. 2014. Cohort Profile: the Health and Retirement Study (HRS). International Journal of Epidemiology , 43(2): 576–585. Subbaswamy, A.; and Saria, S. 2020. From Development to Deployment: Dataset Shift, Causality, and Shift-Stable Models in Health AI. Biostatistics , 21(2): 345–352. van Houwelingen, H. C. 2000. Validation, Calibration, Revi-sion and Combination of Prognostic Survival Models. Statis-tics in Medicine , 19(24): 3401–3415. van Houwelingen, H. C. 2007. Dynamic Prediction by Land-marking in Event History Analysis. Scandinavian Journal of Statistics , 34(1): 70–85. van Houwelingen, H. C.; and Putter, H. 2008. Dynamic Predicting by Landmarking as an Alternative for Multi-State Modeling: An Application to Acute Lymphoid Leukemia Data. Lifetime Data Analysis , 14(4): 447–463. Vaswani, A.; Shazeer, N.; Parmar, N.; Uszkoreit, J.; Jones, L.; Gomez, A. N.; Kaiser, L.; and Polosukhin, I. 2017. At-tention Is All You Need. In Advances in Neural Information Processing Systems , volume 30, 5998–6008. Wang, H.; Bellotti, A.; Qu, R.; and Bai, R. 2024. Discrete-Time Survival Models with Neural Networks for Age– Period–Cohort Analysis of Credit Risk. Risks , 12(2): 31. Zhang, H.; Dullerud, N.; Seyyed-Kalantari, L.; Morris, Q.; Joshi, S.; and Ghassemi, M. 2021. An Empirical Frame-work for Domain Generalization in Clinical Settings. In 
+
+Proceedings of the ACM Conference on Health, Inference, and Learning , 279–290. Zuo, S.; Jiang, H.; Li, Z.; Zhao, T.; and Zha, H. 2020. Trans-former Hawkes Process. In Proceedings of the 37th Interna-tional Conference on Machine Learning , 11692–11702.

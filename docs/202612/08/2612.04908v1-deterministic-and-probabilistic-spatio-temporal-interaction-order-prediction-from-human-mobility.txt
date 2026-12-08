@@ -1,0 +1,1595 @@
+Title: Deterministic and Probabilistic Spatio-Temporal Interaction Order Prediction from Human Mobility
+
+URL Source: https://arxiv.org/pdf/2612.04908v1
+
+Published Time: Fri, 04 Dec 2026 01:56:07 GMT
+
+Number of Pages: 35
+
+Markdown Content:
+# Deterministic and Probabilistic Spatio-Temporal Interaction Order Prediction from Human Mobility 
+
+## JING LI, York University, Canada 
+
+## ABED MATINPOUR, York University, Canada 
+
+## MANOS PAPAGELIS, York University, Canada 
+
+Forecasting future interactions among moving agents, namely who meets whom, where, when, for how long, and in what order, supports applications such as epidemic modeling, crowd management, and urban planning. Existing mobility forecasting methods primarily focus on individual trajectories, while temporal link prediction methods typically predict edges without reconstructing locations and durations. Moreover, human mobility is inherently uncertain, allowing multiple plausible interaction sequences to emerge from the same observations. We study Spatio-Temporal Interaction Order Prediction (ST-IOP) in deterministic and probabilistic settings. For deterministic ST-IOP, we propose InteractDiff, an event-level discrete diffusion framework that forecasts future mobility through location transitions and dwell durations, deriving interactions and their temporal order from spatio-temporal overlap between predicted trajectories. For probabilistic ST-IOP, we introduce InteractDiff++, an inference-time extension that retains multiple reachability-constrained mobility paths per agent and samples joint mobility scenarios to estimate interaction-occurrence and conditional ordering probabilities without retraining. Experiments on three simulated and two real-world datasets demonstrate the effectiveness of InteractDiff in trajectory forecasting, interaction prediction, and ordering. Compared with the strongest trajectory-based baselines, it improves trajectory accuracy by ~30%, interaction F1 by up to ~40.5% and Kendall’s 𝜏 by ~16% on the simulated datasets, and achieves the best performance across these dimensions on both real-world datasets. Ablation and sensitivity analyses validate key model components and examine the effects of temporal and spatial configurations. Held-out-agent experiments demonstrate generalization. Furthermore, InteractDiff++ maintains comparable trajectory coverage while capturing alternative mobility futures, recovering ~90% of ground-truth interaction observations across sampled scenarios and estimating interaction-occurrence and conditional ordering probabilities. CCS Concepts: • Information systems → Spatial-temporal systems ; • Computing methodologies → Neural networks .Additional Key Words and Phrases: Human mobility, Interaction order prediction, Diffusion model 
+
+ACM Reference Format: 
+
+Jing Li, Abed Matinpour, and Manos Papagelis. 2026. Deterministic and Probabilistic Spatio-Temporal Interaction Order Prediction from Human Mobility. ACM Trans. Spatial Algorithms Syst. , (December 2026), 35 pages. 
+
+1 Introduction 
+
+Motivation & The Problem of Interest. Advances in location-based services, mobile sensing, and social platforms have generated large volumes of human mobility data. These digital footprints, including geolocation traces and point-of-interest (POI) check-ins , provide opportunities to understand how people move and interact across urban spaces. In this paper, we study the Spatio-Temporal Interaction Order Prediction (ST-IOP) problem, which aims to predict 
+
+Authors’ Contact Information: Jing Li, York University, Toronto, Ontario, Canada, jliellen@yorku.ca; Abed Matinpour, York University, Toronto, Ontario, Canada, abedma@yorku.ca; Manos Papagelis, York University, Toronto, Ontario, Canada, papaggel@eecs.yorku.ca. 
+
+This work is licensed under a Creative Commons Attribution 4.0 International License. © 2026 Copyright held by the owner/author(s). Manuscript submitted to ACM Manuscript submitted to ACM 1arXiv:2612.04908v1 [cs.LG] 3 Dec 2026 2 Li et al. 9:00  10:00  11:00  12:00 
+
+1 Café 
+
+2 Office 
+
+3 Park 
+
+Interactions 
+
+A <—> B 
+
+B <—> C 
+
+A <—> C 
+
+> Fig. 1. Illustration of spatio-temporal interaction order prediction (ST-IOP). Given historical mobility observations, the task predicts who interacts with whom, where and when interactions occur, how long they last, and their temporal order. In this example, Person A first meets Person B at the cafe (9:15–9:45), followed by an interaction between B and C at the office (10:05–10:50), and finally between A and C at the park (11:20–11:40).
+
+future interactions among mobile agents, including who interacts with whom, where and when interactions occur, how long they last, and in what order . Unlike conventional interaction prediction, ST-IOP considers both the spatial and temporal characteristics of encounters and their relative ordering, as illustrated in Figure 1. The problem is motivated by applications where the sequence of interactions matters as much as their occurrence. For example, in epidemic modeling, the timing, duration, and order of potential contacts influence possible transmission pathways. In Figure 1, for instance, if A is infectious, B can pass the infection on to C at the office only because A meets B first. Reversing the order of these two interactions would break this transmission path. In transportation and crowd analytics, ordered interactions can reveal how individuals move through shared spaces, such as transportation hubs, workplaces, and public venues. In urban planning and location-based services, forecasting future co-occurrences can support resource allocation, demand management, and context-aware recommendations. An additional challenge arises from the inherent uncertainty of human mobility. Given the same mobility history, an agent may follow multiple plausible future paths, differing in destinations, departure times, or dwell durations. These alternatives can produce different interactions and interaction orders. Consequently, a single predicted trajectory provides only one possible realization of future interactions and cannot adequately represent the uncertainty associated with their occurrence and relative ordering. This motivates extending deterministic ST-IOP forecasting to probabilistic ST-IOP. 
+
+The State of the Art & Limitations. The work most closely related to ST-IOP is that of Xia et al. [38], which introduces 
+
+interaction order prediction in temporal graphs . However, their formulation does not explicitly account for the spatial characteristics of interactions and focuses on ordering interactions among a queried triplet of nodes. Other related research has studied trajectory prediction [24, 40, 42] and next-POI prediction [14, 16, 17], which forecast future locations or mobility patterns from historical observations. ST-IOP is also related to temporal link prediction [28, 35, 39, 43, 49], which predicts future relationships or interactions between nodes in dynamic networks. Although these approaches provide useful foundations, they address different aspects of future mobility and interactions. Trajectory forecasting does not directly determine which agents will interact or their relative interaction order, while temporal link prediction typically does not explicitly represent the locations and dwell durations of future encounters. 
+
+> Manuscript submitted to ACM
+
+Deterministic and Probabilistic Spatio-Temporal Interaction Order Prediction from Human Mobility 3Moreover, even when multiple future trajectories can be generated, translating these alternatives into interaction-occurrence and ordering probabilities requires reasoning about the joint mobility of multiple agents. Thus, existing formulations do not directly address the full ST-IOP task or its probabilistic extension. 
+
+Our Approach. To address these challenges, we propose InteractDiff, an event-level discrete diffusion framework for spatio-temporal interaction order prediction, together with InteractDiff++, a probabilistic inference extension. Rather than predicting future interactions directly from historical interaction records, InteractDiff first forecasts the future mobility of individual agents. Given an agent’s historical stay-event sequence, current location, elapsed dwell time, and temporal context, the model predicts the remaining dwell duration at the current location and generates future mobility events through discrete masked diffusion. Each event represents a location and its associated dwell duration. Temporal feature embeddings and causal self-attention capture temporal context and the sequential dependencies between mobility events. The generated events are subsequently expanded into time-indexed trajectories, from which future interactions are constructed by identifying spatio-temporal co-occurrences and ordering them according to their start times. To account for multiple plausible futures, we further develop InteractDiff++, which extends the trained model with reachability-constrained multi-path inference without modifying its training objective. A spatial reachability constraint restricts candidate future locations based on observed movement distances, while multi-path decoding retains alternative mobility trajectories and assigns them relative confidence weights using their decoding traces. By sampling one retained trajectory per agent, InteractDiff++ constructs multiple joint mobility scenarios, each producing a possible set of future interactions and interaction orders. Aggregating these scenarios enables the estimation of interaction-occurrence probabilities and conditional interaction-order probabilities, thereby extending ST-IOP from single-outcome forecasting to probabilistic ST-IOP prediction. 
+
+Contributions. The central idea of this work is to infer future interactions from event-level mobility forecasts while explicitly accounting for alternative mobility outcomes. By separating mobility generation from interaction construction, the proposed framework represents interactions with concrete spatial and temporal attributes and supports both deterministic and probabilistic predictions. The main contributions of this paper are as follows: 
+
+• We formalize the Spatio-Temporal Interaction Order Prediction (ST-IOP) problem in deterministic and probabilistic settings, considering interaction participants, locations, timing, duration, and temporal order. We adopt a trajectory-based formulation in which interactions are derived from predicted spatio-temporal co-occurrences rather than extrapolated from historical interaction records. We further extend it to a probabilistic formulation that characterizes uncertainty in interaction occurrence and conditional ordering. 
+
+• We propose InteractDiff, an event-level discrete diffusion framework for deterministic ST-IOP. It decomposes future mobility into the remaining dwell time at the current location and subsequent location–dwell events, which are generated through masked diffusion with temporal feature embeddings and causal self-attention. Future interactions and their temporal order are then constructed from the expanded trajectories. 
+
+• We introduce InteractDiff++, a probabilistic inference extension that combines spatial reachability constraints, multi-path mobility decoding, and decoding-trace path confidence. By sampling joint mobility scenarios, it estimates interaction-occurrence and conditional ordering probabilities without retraining the underlying model. 
+
+• We conduct extensive experiments on three simulated and two real-world mobility datasets, comparing against baselines spanning trajectory forecasting, temporal point processes, trajectory diffusion models, and temporal link prediction. The results demonstrate the effectiveness of InteractDiff in trajectory forecasting, interaction 
+
+> Manuscript submitted to ACM
+
+4 Li et al. prediction, and interaction ordering. We further investigate generalization to held-out agents, conduct ablation and sensitivity analyses, and evaluate the multi-path coverage and probabilistic prediction quality of InteractDiff++. 
+
+• To support reproducibility and further research on ST-IOP, we make our implementation publicly available. 
+
+GitHub repository: 
+
+https://github.com/jliellen/InteractDiff 
+
+Paper Organization. The remainder of the paper is organized as follows. Section 2 introduces the preliminaries and problem definition. Section 3 presents the deterministic InteractDiff framework, followed by the probabilistic extension InteractDiff++ in Section 4. Section 5 reports the experimental evaluation. Section 6 reviews related work, and Section 7 provides the ethical implications. Section 8 concludes the paper. 
+
+2 Preliminaries and Problem Definition 
+
+In this section, we introduce the preliminaries relevant to our framework and formally define the spatio-temporal interaction order prediction problem and its probabilistic extension. Table 1 summarizes the main notations used in this work. 
+
+2.1 Preliminaries 
+
+Definition 2.1 (Trajectory). Let U = {𝑢 1, 𝑢 2, . . . , 𝑢 𝑁 } denote a set of 𝑁 moving agents. Time is discretized into equal-length intervals, and the locations of agents are recorded at discrete time steps. Let 𝑙 𝑡 𝑢 denote the geolocation of agent 𝑢 at time step 𝑡 . A trajectory of agent 𝑢 over the period [1, 𝑡 ] is represented as (𝑙 1
+
+> 𝑢
+
+, 𝑙 2
+
+> 𝑢
+
+, . . . , 𝑙 𝑡 𝑢 ).
+
+Definition 2.2 (Cell-based Trajectory). Let C = {𝑐 1, 𝑐 2, . . . , 𝑐 𝑀 } denote a discrete spatial partition of the study region. The partition can be instantiated using grid cells, road-network regions, H3 cells, or other discrete spatial units. Each geolocation is mapped to its corresponding spatial cell. We use 𝑐 𝑡 𝑢 ∈ C to denote the cell occupied by agent 𝑢 at time step 𝑡 . The historical cell-based trajectory of agent 𝑢 is therefore represented as 𝑋 1: 𝑡 𝑢 = (𝑐 1
+
+> 𝑢
+
+, 𝑐 2
+
+> 𝑢
+
+, . . . , 𝑐 𝑡 𝑢 ). In this work, we employ a quadtree-based spatial partition. 
+
+Definition 2.3 (Stay Event). Human trajectories often contain long consecutive repetitions of the same location or spatial cell, reflecting daily mobility patterns [1]. A cell-based trajectory can therefore be compressed into a sequence of stay events by merging consecutive identical cells. Each stay event is represented by a cell and its dwell duration. For example, the cell-based trajectory (𝑐 𝑎 , 𝑐 𝑎 , 𝑐 𝑎 , 𝑐 𝑏 , 𝑐 𝑏 ) can be represented as [( 𝑐 𝑎 , 3), (𝑐 𝑏 , 2)] , indicating that the agent remains in cell 𝑐 𝑎 for three time steps and then in cell 𝑐 𝑏 for two time steps. 
+
+Definition 2.4 (Mobility Event). Building on the stay-event representation, a mobility event is formally defined as a maximal consecutive segment during which an agent remains in the same spatial cell. For agent 𝑢 , the 𝑖 -th mobility event is represented as 𝑒 𝑖 𝑢 = (𝑐 𝑖 𝑢 , 𝑑 𝑖 𝑢 , 𝑠 𝑖 𝑢 , 𝑞 𝑖 𝑢 ), where 𝑐 𝑖 𝑢 ∈ C is the staying cell, 𝑑 𝑖 𝑢 is the dwell duration, and 𝑠 𝑖 𝑢 and 𝑞 𝑖 𝑢 
+
+denote the start and end time steps, respectively. Specifically, 𝑑 𝑖 𝑢 = 𝑞 𝑖 𝑢 − 𝑠 𝑖 𝑢 + 1. The resulting mobility-event sequence of agent 𝑢 is denoted by 𝐸 𝑢 = (𝑒 1
+
+> 𝑢
+
+, 𝑒 2
+
+> 𝑢
+
+, . . . ). At prediction time 𝑡 , 𝐸 <𝑡 𝑢 denotes the historical completed mobility events available before the current event. 
+
+Definition 2.5 (Future Mobility Event). At a prediction anchor time 𝑡 , agent 𝑢 is located in the current cell 𝑐 𝑡 𝑢 . Let ¯𝑑 𝑡 𝑢 denote the elapsed dwell time in its current mobility event, and 𝑟 𝑡 𝑢 the remaining dwell time, i.e., the number of future time steps the agent will continue to stay in its current cell before moving to another cell. We decompose future 
+
+> Manuscript submitted to ACM
+
+Deterministic and Probabilistic Spatio-Temporal Interaction Order Prediction from Human Mobility 5observed  to predict: t+1 … t+H                                  
+
+> c1c1c1c2c2c3c3c3c4c4c4c4c4c4c5c5c5c6c6c6c6c6c6c6
+> (c1, 3) (c2, 2) (c3, 3) (c4, 6) (c5, 3) (c6, 7)
+> (c1, 3) (c2, 2) (c3, 3) cut=c4
+
+rut (cu,1 , du,1 )   
+
+> = ( c5, 3)
+> (cu,2 ,du,2 )
+> = ( c6, 7) …
+> history events
+
+Eu<t (last L completed)  current cell  future events Yut  
+
+> elapsed
+> d̄ut= 4
+> remaining
+> rut= 2
+> cut at
+> horizon
+
+t t + H
+
+Cell trajectory 
+
+> one cell per time step
+
+Mobility events   
+
+> merge repeats →(cell, dwell)
+
+Model view at t 
+
+> observed input | targets
+
+Observed input 
+
+Eu<t, cut, d̄ut, φ(t)
+
+InteractDiff 
+
+fθ
+
+> masked event diffusion
+
+Predicted targets 
+
+r̂ ut, Ŷut
+
+Dense future trajectory →
+
+interactions 
+
+X̂ut+1: t+H = Expand( cut, r̂ ut, Ŷut; H)
+
+Fig. 2. Illustration of event-level mobility forecasting. Consecutive observations in the same cell are aggregated into mobility events. Given the completed event history and the current ongoing event, InteractDiff predicts the remaining dwell time and future location–dwell events, which are expanded into a dense trajectory over the prediction horizon. 
+
+mobility into two parts: (i) the remaining current dwell time 𝑟 𝑡 𝑢 ; and (ii) a sequence of future mobility events following departure from the current cell. The latter is denoted by 
+
+𝑌 𝑡 𝑢 =  (𝑐 𝑢, 1, 𝑑 𝑢, 1), (𝑐 𝑢, 2, 𝑑 𝑢, 2), . . . , (𝑐 𝑢,𝐾 𝑢 , 𝑑 𝑢,𝐾 𝑢 ) ,
+
+where 𝑐 𝑢,𝑘 and 𝑑 𝑢,𝑘 denote the destination cell and dwell duration of the 𝑘 -th future event, respectively, and 𝐾 𝑢 is the number of future events. Combining the remaining current dwell time and the future event sequence, the dense future trajectory is reconstructed as 
+
+𝑋 𝑡 +1: 𝑡 +𝐻 𝑢 = Expand  𝑐 𝑡 𝑢 , 𝑟 𝑡 𝑢 , 𝑌 𝑡 𝑢 ; 𝐻  ,
+
+where Expand (·) repeats each cell according to its dwell duration until the reconstructed trajectory reaches the prediction horizon 𝐻 . Specifically, the current cell 𝑐 𝑡 𝑢 is repeated for 𝑟 𝑡 𝑢 future time steps, followed by the destination cells in 𝑌 𝑡 𝑢 
+
+according to their respective dwell durations. Figure 2 illustrates the event-level mobility forecasting formulation. At prediction time 𝑡 , the model observes the completed historical events, the current cell, and its elapsed dwell time. It predicts the remaining dwell time and subsequent mobility events, which are expanded into a dense future trajectory over the prediction horizon 𝐻 .
+
+Definition 2.6 (Spatio-Temporal Interactions: Strong and Weak). We define a spatio-temporal interaction as the spatial co-occurrence of two agents. Given agents 𝑢 and 𝑣 , an interaction is represented as 𝐼 = (𝑢, 𝑣, 𝑐, 𝑡 𝑠 , 𝑡 𝑒 ), where 
+
+𝑐 is the interaction location, and 𝑡 𝑠 and 𝑡 𝑒 are its start and end time steps, respectively. A strong interaction occurs when two agents occupy the same spatial cell for at least 𝛿 overlapping time steps. Formally, the agents satisfy 𝑐 𝑡 𝑢 = 𝑐 𝑡 𝑣 
+
+throughout the interaction interval, with 𝑡 𝑒 − 𝑡 𝑠 + 1 ≥ 𝛿 . A weak interaction adopts a relaxed spatial condition. Let 𝜋 (·) 
+
+be a spatial relaxation function that maps a fine-grained cell to a coarser region, parent cell, or neighborhood. A weak interaction occurs when 𝜋 (𝑐 𝑡 𝑢 ) = 𝜋 (𝑐 𝑡 𝑣 ) and 𝑐 𝑡 𝑢 ≠ 𝑐 𝑡 𝑣 for at least 𝛿 overlapping time steps. Thus, strong interactions capture exact cell-level co-location, whereas weak interactions capture approximate spatial proximity. Consecutive observations satisfying the same interaction condition are grouped into a continuous interaction. Separated occurrences are treated as distinct interactions, even when they involve the same agents and locations. The underlying 
+
+> Manuscript submitted to ACM
+
+6 Li et al. cell-based trajectories retain the individual agents’ locations at each time step, which are used for location-aware interaction evaluation. For a prediction window [𝑡 + 1, 𝑡 + 𝐻 ], the ground-truth future interaction set is denoted as 
+
+I𝑡 +1: 𝑡 +𝐻 = {𝐼 1, 𝐼 2, . . . , 𝐼 | I | }.
+
+Since each interaction has a start time, the interactions naturally form a temporal sequence. For any two interactions 
+
+𝐼 𝑖 and 𝐼 𝑗 , we define 𝐼 𝑖 ≺ 𝐼 𝑗 if 𝑡 𝑠 (𝐼 𝑖 ) < 𝑡 𝑠 (𝐼 𝑗 ). Interactions with identical start times are ordered using a deterministic tie-breaking rule based on agent identifiers. 
+
+2.2 Problem Definition 
+
+Problem 1 (Spatio-Temporal Interaction Order Prediction). Given the historical trajectories of 𝑁 agents up to anchor time 𝑡 ,
+
+X1: 𝑡 = 𝑋 1: 𝑡 𝑢 | 𝑢 ∈ U ,
+
+and a future prediction horizon 𝐻 , the goal is to predict an ordered future interaction sequence ˆI𝑡 +1: 𝑡 +𝐻 = [ ˆ𝐼 1, ˆ𝐼 2, . . . , ˆ𝐼 ˆ𝑀 ],
+
+where each predicted interaction ˆ 𝐼 𝑚 contains an agent pair, an interaction location, and the predicted interaction start and end times. The predictions should match the ground-truth future interactions in terms of participating agents, spatial locations, temporal overlap, and relative temporal order. In this work, we solve ST-IOP using a trajectory-based generative approach. Specifically, for each agent 𝑢 , we first predict the remaining current dwell time and the future event sequence: 
+
+( ˆ𝑟 𝑡 𝑢 , ˆ𝑌 𝑡 𝑢 ) = 𝑓 𝜃 
+
+ 𝐸 <𝑡 𝑢 , 𝑐 𝑡 𝑢 , ¯𝑑 𝑡 𝑢 , 𝑡  ,
+
+where 𝐸 <𝑡 𝑢 represents historical mobility events, 𝑐 𝑡 𝑢 is the current location, ¯𝑑 𝑡 𝑢 is the elapsed current dwell time, and 𝑡 
+
+provides temporal context. The predicted future trajectory is then reconstructed as ˆ𝑋 𝑡 +1: 𝑡 +𝐻 𝑢 = Expand 
+
+
+
+𝑐 𝑡 𝑢 , ˆ𝑟 𝑡 𝑢 , ˆ𝑌 𝑡 𝑢 ; 𝐻 
+
+
+
+.
+
+Finally, predicted interactions among all agents are constructed by applying the interaction operator: ˆI𝑡 +1: 𝑡 +𝐻 = Interact 
+
+ ˆ𝑋 𝑡 +1: 𝑡 +𝐻 𝑢 | 𝑢 ∈ U 
+
+
+
+.
+
+Here, Interact (·) identifies agent pairs satisfying the spatial and temporal interaction criteria in Definition 2.6 and orders the resulting interactions according to their predicted start times. 
+
+Problem 2 (Probabilistic ST-IOP). A single predicted trajectory represents only one possible future mobility outcome. However, multiple future trajectories may be plausible given the same history, and these alternatives can lead to different interactions and interaction orders. We therefore extend the deterministic ST-IOP formulation to probabilistic prediction. Instead of producing only one future trajectory per agent, the probabilistic extension retains up to Ξ alternative mobility paths, each associated with a normalized confidence weight. By sampling one retained path per agent, the model constructs 𝑅 joint mobility scenarios, each representing a possible realization of future interactions. The objective is to estimate two types of probabilities from these scenarios: (i) interaction-occurrence probabilities, which describe how frequently a spatio-temporal interaction occurs at a particular future time step; and (ii) interaction-order probabilities, 
+
+> Manuscript submitted to ACM
+
+Deterministic and Probabilistic Spatio-Temporal Interaction Order Prediction from Human Mobility 7History events (cell ID, dwell time)                                
+
+> c1c3c2
+> c4c3c6
+> c2c5c5
+> time
+> cell
+> +
+> dwell
+> +
+> pos. z1z2z3
+> …
+> zL
+> Mobility Events
+> Event Embeddings
+> Input: Raw GPS logs on adaptive quadtree
+> Mobility Tokenization Masked Event Diffusion
+> History Encoder
+> Self-Attention
+> Add & Norm
+> Feed-Forward
+> Add & Norm
+> Masked Event Denoiser
+> Causal Self-Attention
+> Add & Norm
+> Cross-Attention
+> Add & Norm
+> Feed-Forward
+> Add & Norm
+> history emb
+> Remain-dwell head Cell head Dwell head
+> MM…M
+> (Training: randomly masked true events)
+> slots
+> Greedy
+> unmasking
+> (c, d)
+> masked
+> Temporal Context
+> Hour-of-day
+> Day-of-week
+> ×L×L
+> steps
+> Inference
+> keep top-1 only
+> Interaction Detection & Ordering
+> C5 C8 C9
+> 123
+> Deterministic: one path per agent
+> c5c8c9
+> c7c8c4
+> c5c3c9
+> t+1 t+H
+
+Fig. 3. Overview of the InteractDiff architecture. Historical trajectories are mapped to quadtree cells, converted into mobility events characterized by cells and dwell duration, and then encoded to capture spatio-temporal mobility patterns. An event-level masked diffusion model then predicts future locations and dwell durations, from which future interactions and their temporal order are derived via spatio-temporal overlap. 
+
+which describe the relative order of two distinct continuous interactions, conditional on their joint occurrence. The probabilistic inference procedure is presented in Section 4. Unlike conventional next-location or trajectory prediction, ST-IOP focuses on the interactions arising from the joint mobility of multiple agents. It also differs from temporal link prediction because interactions are grounded in explicit spatial locations, temporal overlap, and dwell durations. The probabilistic extension further accounts for multiple plausible interaction outcomes rather than relying on a single deterministic forecast. 
+
+3 The Interactdiff Model: Deterministic ST-IOP 
+
+This section presents InteractDiff, our event-level diffusion framework for deterministic ST-IOP. We first describe the preprocessing procedure that transforms raw trajectories into mobility-event sequences in Section 3.2. Then we introduce the event-level forecasting model in Section 3.3, its training objective in Section 3.4, and the construction of future interactions from predicted trajectories in Section 3.5. Finally, in Section 3.6 we analyze its computational complexity. The probabilistic inference extension, InteractDiff++, is presented separately in Section 4. 
+
+3.1 Overview 
+
+We propose InteractDiff, a trajectory-based framework that first forecasts each agent’s future mobility and then derives interactions from predicted spatio-temporal overlap. This design preserves the location, timing, and duration information required to predict future interactions and their relative order. Figure 3 illustrates the overall pipeline. Raw trajectories are first mapped to quadtree cells and compressed into mobility events, each representing a visited cell and its dwell duration. At prediction anchor time 𝑡 , the model observes historical mobility events, the current cell, elapsed dwell time, and temporal context. It then predicts the remaining dwell time in the current cell and generates future mobility events through discrete masked diffusion. The predicted events are expanded into dense cell-based trajectories, from which future interactions are constructed using explicit spatio-temporal overlap and ordered by their start times. 
+
+3.2 Preprocessing and Event Construction 
+
+3.2.1 Quadtree-Based Spatial Discretization of Trajectories. Let P = {𝑝 𝑖 = (𝜆 𝑖 , 𝜙 𝑖 , 𝑡 𝑖 , 𝑢 𝑖 )} | P | 
+
+𝑖 =1 denote a collection of trajectory records, where (𝜆 𝑖 , 𝜙 𝑖 ) is the longitude–latitude coordinate of point 𝑝 𝑖 , 𝑡 𝑖 is its timestamp, and 𝑢 𝑖 is the 
+
+Manuscript submitted to ACM 8 Li et al. 
+
+Table 1. Summary of main notations. 
+
+Notation Description 
+
+U Set of moving agents; 𝑢, 𝑣 ∈ U , 𝑁 = | U | .
+
+𝑡 Discrete time step and prediction anchor time. 
+
+𝐻 Future prediction horizon in discrete time steps. 
+
+C = {𝑐 1, . . . , 𝑐 𝑀 } Discrete spatial vocabulary of quadtree leaf cells. 
+
+𝑐 𝑡 𝑢 Cell occupied by agent 𝑢 at time step 𝑡 .
+
+𝑋 1: 𝑡 𝑢 , 𝑋 𝑡 +1: 𝑡 +𝐻 𝑢 Historical and future cell-based trajectories. 
+
+𝑒 𝑖 𝑢 = (𝑐 𝑖 𝑢 , 𝑑 𝑖 𝑢 , 𝑠 𝑖 𝑢 , 𝑞 𝑖 𝑢 ) 𝑖 -th mobility event: cell, dwell duration, start time, and end time. 
+
+𝐸 𝑢 Mobility-event sequence of agent 𝑢 .
+
+𝐸 <𝑡 𝑢 Historical completed mobility events used as input at anchor time 𝑡 .
+
+𝐿 Number of historical mobility events in the lookback window. ¯𝑑 𝑡 𝑢 Elapsed dwell time in the current cell. 
+
+𝑟 𝑡 𝑢 , ˆ 𝑟 𝑡 𝑢 Ground-truth and predicted remaining dwell time. 
+
+𝑌 𝑡 𝑢 , ˆ 𝑌 𝑡 𝑢 Ground-truth and predicted future event sequences. 
+
+𝐾 Maximum number of future event slots in the diffusion model. 
+
+K𝑡 𝑢 Set of valid future event slots for agent 𝑢 .
+
+𝐼 = (𝑢, 𝑣, 𝑐, 𝑡 𝑠 , 𝑡 𝑒 ) Spatio-temporal interaction between agents 𝑢 and 𝑣 at location 𝑐 , from time 𝑡 𝑠 to 𝑡 𝑒 .
+
+I𝑡 +1: 𝑡 +𝐻 Ground-truth future interaction set. ˆI𝑡 +1: 𝑡 +𝐻 Predicted ordered future interaction sequence. 
+
+𝛿 Minimum temporal overlap required to define an interaction. 
+
+𝜋 (·) Spatial relaxation function for weak interactions. 
+
+𝐼 𝑖 ≺ 𝐼 𝑗 Interaction 𝐼 𝑖 precedes 𝐼 𝑗 according to their start times. 
+
+Q Quadtree for adaptive spatial discretization. 
+
+𝐵 (𝑞 ) Spatial region represented by quadtree node 𝑞 ; 𝐵 (𝑐 ) denotes a leaf-cell region. 
+
+Ω Spatial domain covered by the quadtree. 
+
+𝐷 Maximum quadtree depth. 
+
+𝛽 Maximum quadtree leaf-cell capacity. 
+
+𝜃 Learnable parameters of the diffusion model. 
+
+h𝑡 𝑢 Encoded historical mobility representation of agent 𝑢 .
+
+𝑛 Discrete diffusion/denoising step. ˜𝑌 𝑡 𝑢,𝑛 Corrupted future-event sequence at diffusion step 𝑛 .
+
+𝑑 min (𝑐 𝑖 , 𝑐 𝑗 ) Minimum spatial distance between two cell regions. 
+
+𝛼 Quantile used to estimate the reachability threshold from training displacements. 
+
+𝜂 Reachability distance threshold. 
+
+R ( 𝑐 ) Set of destination cells reachable from cell 𝑐 .
+
+Ξ, Ξ𝑢,𝑡 Maximum and actual numbers of retained future paths for agent 𝑢 at anchor time 𝑡 .
+
+𝜉 Index of a retained future mobility path. 
+
+T𝑡 𝑢 Set of retained future paths for agent 𝑢 .ˆ𝑇 𝑡 𝑢,𝜉 𝜉 -th retained future mobility path of agent 𝑢 at anchor time 𝑡 .
+
+𝜔 𝑡 𝑢,𝜉 Normalized decoding-trace confidence weight of path ˆ 𝑇 𝑡 𝑢,𝜉 .
+
+𝑅 Number of sampled joint mobility scenarios. 
+
+S𝑚 𝑚 -th sampled joint mobility scenario. 
+
+I (𝑚 ) 
+
+> 𝑤
+
+Interactions constructed from scenario 𝑚 in prediction window 𝑤 .
+
+corresponding agent. We discretize the spatial observations using a quadtree Q, which recursively partitions the spatial domain Ω ⊂ R2 into axis-aligned cells. Each quadtree node 𝑞 ∈ Q corresponds to a spatial region 𝐵 (𝑞 ) ⊆ Ω.
+
+> Manuscript submitted to ACM
+
+Deterministic and Probabilistic Spatio-Temporal Interaction Order Prediction from Human Mobility 9Starting from the root cell covering Ω, a cell is recursively divided into four equal subcells whenever the number of trajectory points assigned to it exceeds a maximum bucket capacity 𝛽 , provided that its depth remains below a predefined maximum depth 𝐷 . The resulting leaf nodes define an adaptive spatial partition C = {𝑐 1, 𝑐 2, . . . , 𝑐 𝑀 }, where spatially dense regions are represented by smaller cells and sparse regions by larger cells. Each trajectory point 𝑝 𝑖 
+
+is assigned to the unique leaf cell 𝑐 (𝑝 𝑖 ) ∈ C that contains its coordinate, thereby transforming each raw trajectory into a discrete sequence of quadtree cell identifiers. This discretization provides a common spatial vocabulary for all agents and enables interactions to be defined through cell-level spatial relationships. Compared with a uniform grid, the quadtree adapts its resolution to the spatial density of the data, avoiding excessive empty cells in sparse regions while preserving fine-grained spatial resolution in frequently visited areas. 
+
+3.2.2 Mobility Event Construction. Dense cell-based trajectories often contain long consecutive repetitions of the same cell. To reduce this redundancy, we compress each trajectory into a sequence of mobility events: 
+
+𝐸 𝑢 = (𝑒 1
+
+> 𝑢
+
+, 𝑒 2
+
+> 𝑢
+
+, . . . , 𝑒 𝐽 𝑢  
+
+> 𝑢
+
+),
+
+where each event 𝑒 𝑗 𝑢 = (𝑐 𝑗 𝑢 , 𝑑 𝑗 𝑢 , 𝑠 𝑗 𝑢 , 𝑞 𝑗 𝑢 ) is defined in Definition 2.4. For event-level modeling, we represent each event using its cell and dwell-duration components (𝑐 𝑗 𝑢 , 𝑑 𝑗 𝑢 ). Its start and end times are retained for temporal alignment and anchor-time sample construction. 
+
+Anchor-Time Sample Construction. For each prediction anchor time 𝑡 , the model observes historical mobility information up to 𝑡 and predicts the following 𝐻 time steps. Let 𝑗 (𝑡 ) index the mobility event containing the anchor time. The elapsed dwell time is ¯𝑑 𝑡 𝑢 = 𝑡 − 𝑠 𝑗 (𝑡 ) 
+
+> 𝑢
+
++ 1,
+
+and the remaining dwell time is 
+
+𝑟 𝑡 𝑢 = 𝑞 𝑗 (𝑡 ) 
+
+> 𝑢
+
+− 𝑡 . 
+
+Thus, 𝑟 𝑡 𝑢 measures the number of future time steps for which agent 𝑢 remains in its current cell after the anchor time. 
+
+Future Event Targets. The target future mobility is decomposed into the remaining current dwell time 𝑟 𝑡 𝑢 and the future departure-event sequence 𝑌 𝑡 𝑢 . This decomposition avoids repeatedly predicting the current cell and allows the event generator to focus on subsequent location transitions and dwell durations. Given these targets, the dense future trajectory is reconstructed as 
+
+𝑋 𝑡 +1: 𝑡 +𝐻 𝑢 = Expand  𝑐 𝑡 𝑢 , 𝑟 𝑡 𝑢 , 𝑌 𝑡 𝑢 ; 𝐻  .
+
+The expansion first repeats the current cell for 𝑟 𝑡 𝑢 future time steps and then expands the subsequent events according to their dwell durations, truncating the resulting sequence at horizon 𝐻 .
+
+3.3 Trajectory-based Event Diffusion Model 
+
+3.3.1 Trajectory-based Forecasting. InteractDiff predicts future interactions through the forecast mobility of in-dividual agents. For agent 𝑢 at anchor time 𝑡 , the model predicts the remaining dwell time and future departure events: 
+
+( ˆ𝑟 𝑡 𝑢 , ˆ𝑌 𝑡 𝑢 ) = 𝑓 𝜃 
+
+ 𝐸 <𝑡 𝑢 , 𝑐 𝑡 𝑢 , ¯𝑑 𝑡 𝑢 , 𝜙 (𝑡 ) ,
+
+where 
+
+𝐸 <𝑡 𝑢 = (𝑒 𝑗 −𝐿 +1 
+
+> 𝑢
+
+, . . . , 𝑒 𝑗 𝑢 )
+
+> Manuscript submitted to ACM
+
+10 Li et al. contains the most recent 𝐿 completed mobility events before the anchor, 𝑐 𝑡 𝑢 is the current cell, ¯𝑑 𝑡 𝑢 is the elapsed dwell time, and 𝜙 (𝑡 ) represents temporal context. Here, 𝑗 indexes the last completed event before the current ongoing event. The predicted remaining dwell time determines how long the agent continues occupying its current cell, while ˆ 𝑌 𝑡 𝑢 
+
+specifies subsequent visited cells and their dwell durations. Together, they provide a compact representation of future mobility that can be expanded into a dense trajectory. Interactions are then derived from the predicted trajectories rather than directly generated as temporal edges. 
+
+3.3.2 Mobility Event Representation Learning. Input Representation . Each historical event is represented by its cell and dwell duration. For the 𝑖 -th historical event, we construct an event embedding as follows: 
+
+z𝑢,𝑖 = e𝑐 (𝑐 𝑢,𝑖 ) + e𝑑 (𝑑 𝑢,𝑖 ) + e𝑝 (𝑖 ),
+
+where e𝑐 (·) is a cell embedding, e𝑑 (·) is a dwell-duration embedding, and e𝑝 (·) is a positional embedding. The current state is encoded separately using the current cell and elapsed dwell time: 
+
+s𝑡 𝑢 = e𝑐 (𝑐 𝑡 𝑢 ) + e ¯𝑑 ( ¯𝑑 𝑡 𝑢 ) + e𝑡𝑖𝑚𝑒 (𝜙 (𝑡 )) .
+
+Here, e𝑡𝑖𝑚𝑒 (𝜙 (𝑡 )) represents the embedded temporal feature used by the model. Specifically, for each anchor time 𝑡 , we encode its temporal context using time-of-day and day-of-week embeddings. The time-of-day index is discretized into 288 bins, corresponding to 5-minute intervals within a day, and the day-of-week index is discretized into 7 bins. These temporal embeddings are added to the current-state representation: 
+
+e𝑡𝑖𝑚𝑒 (𝜙 (𝑡 )) = e𝑡𝑜𝑑 (𝑡𝑜𝑑 (𝑡 )) + e𝑑𝑜𝑤 (𝑑𝑜𝑤 (𝑡 )) ,
+
+where 𝑡𝑜𝑑 (𝑡 ) and 𝑑𝑜𝑤 (𝑡 ) denote the time-of-day and day-of-week indices of the anchor time. 
+
+History Encoding. The historical event embeddings are passed to an event encoder: 
+
+H𝑡 𝑢 = Enc 𝜃 
+
+ z𝑢, 1, z𝑢, 2, . . . , z𝑢,𝐿 
+
+ ,
+
+where H𝑡 𝑢 ∈ R𝐿 ×𝐷 contains the contextualized historical event representations. We then obtain a history representation by mean pooling: 
+
+h𝑡 𝑢 = Mean  H𝑡 𝑢 
+
+ .
+
+The pooled vector h𝑡 𝑢 serves as a global summary of the agent’s recent mobility history. It is used to condition both the remaining-dwell prediction head and the future-event denoising module. In the denoising module, a projected version of h𝑡 𝑢 is added to each future event slot, allowing all generated future events to depend on the agent’s recent movement pattern. 
+
+Remaining-dwell Prediction. Before generating future departure events, the model predicts how long the agent will remain in the current cell after the anchor time. The remaining-dwell distribution is computed as 
+
+𝑝 𝜃 
+
+ 𝑟 𝑡 𝑢 | 𝐸 <𝑡 𝑢 , 𝑐 𝑡 𝑢 , ¯𝑑 𝑡 𝑢 , 𝜙 (𝑡 ) = Softmax  𝑔 𝑟 
+
+ [h𝑡 𝑢 ; s𝑡 𝑢 ] ,
+
+where 𝑔 𝑟 (·) is a prediction head and [· ; ·] denotes concatenation. Separating remaining-dwell prediction from future departure-event generation avoids forcing the event generator to repeatedly output the current cell. 
+
+3.3.3 Event-level Discrete Diffusion. The future target 𝑌 𝑡 𝑢 consists of 𝐾 event slots. Each slot contains a future cell and a dwell duration. We model this sequence using a discrete denoising process over event tokens. During training, a diffusion 
+
+> Manuscript submitted to ACM
+
+Deterministic and Probabilistic Spatio-Temporal Interaction Order Prediction from Human Mobility 11 step 𝑛 is sampled, and part of the future event sequence is corrupted by replacing selected cell and dwell-duration tokens with mask tokens. Let ˜ 𝑌 𝑡 𝑢,𝑛 denote the corrupted future event sequence at diffusion step 𝑛 . The denoising model predicts the clean future event sequence conditioned on the corrupted sequence and the historical context: 
+
+𝑝 𝜃 
+
+
+
+𝑌 𝑡 𝑢 | ˜𝑌 𝑡 𝑢,𝑛 , 𝑛, h𝑡 𝑢 , s𝑡 𝑢 
+
+
+
+.
+
+For each future event slot 𝑘 , the denoising network predicts categorical distributions over its destination cell and dwell duration: 
+
+𝑝 𝜃 
+
+
+
+𝑐 𝑢,𝑘 | ˜𝑌 𝑡 𝑢,𝑛 , 𝑛, h𝑡 𝑢 , s𝑡 𝑢 
+
+
+
+,𝑝 𝜃 
+
+
+
+𝑑 𝑢,𝑘 | ˜𝑌 𝑡 𝑢,𝑛 , 𝑛, h𝑡 𝑢 , s𝑡 𝑢 
+
+
+
+.
+
+The cell distribution specifies the predicted destination, while the dwell-duration distribution determines how long the agent remains there. During iterative denoising, corrupted future event tokens are progressively reconstructed under the historical and current-state context. 
+
+Causal Self-Attention. Since future stay events are temporally ordered, we apply a causal self-attention mask over future event slots in the denoising module. For a future event position 𝑖 , the representation can attend to historical context and earlier future positions, but not to later future positions. For future event positions 𝑖 and 𝑗 , the mask is defined as 
+
+𝑀 𝑖 𝑗 =
+
+
+
+0, 𝑗 ≤ 𝑖, 
+
+−∞ , 𝑗 > 𝑖. 
+
+The masked attention is computed as Attn (Q, K, V) = Softmax 
+
+ QK ⊤
+
+√𝐷 + 𝑀 
+
+
+
+V.
+
+This mask prevents earlier future event slots from directly attending to later slots while allowing each slot to incorporate preceding future events and the encoded historical context. Hence, it introduces a sequential inductive bias into the denoising process. 
+
+3.4 Training objective 
+
+The model is trained to predict the remaining current dwell time and reconstruct future departure events from their corrupted tokens. At each training iteration, a diffusion step 𝑛 is sampled, producing a corrupted event sequence ˜ 𝑌 𝑡 𝑢,𝑛 .The cell prediction loss is 
+
+L𝑐𝑒𝑙𝑙 = −∑︁  
+
+> 𝑘 ∈ K 𝑡 𝑢
+
+log 𝑝 𝜃 
+
+
+
+𝑐 𝑢,𝑘 | ˜𝑌 𝑡 𝑢,𝑛 , 𝑛, h𝑡 𝑢 , s𝑡 𝑢 
+
+
+
+,
+
+where K𝑡 𝑢 denotes the valid future event slots. The dwell-duration prediction loss is 
+
+L𝑑𝑤𝑒𝑙𝑙 = −∑︁  
+
+> 𝑘 ∈ K 𝑡 𝑢
+
+log 𝑝 𝜃 
+
+
+
+𝑑 𝑢,𝑘 | ˜𝑌 𝑡 𝑢,𝑛 , 𝑛, h𝑡 𝑢 , s𝑡 𝑢 
+
+
+
+.
+
+The remaining-dwell prediction loss is 
+
+L𝑟𝑒𝑚𝑎𝑖𝑛 = − log 𝑝 𝜃 
+
+ 𝑟 𝑡 𝑢 | h𝑡 𝑢 , s𝑡 𝑢 
+
+ .
+
+> Manuscript submitted to ACM
+
+12 Li et al. The overall training objective is 
+
+L = L𝑐𝑒𝑙𝑙 + 𝜆 𝑑 L𝑑𝑤𝑒𝑙𝑙 + 𝜆 𝑟 L𝑟𝑒𝑚𝑎𝑖𝑛 ,
+
+where 𝜆 𝑑 and 𝜆 𝑟 control the relative contributions of dwell-duration and remaining-dwell prediction. The same trained model is used by InteractDiff++. Its probabilistic inference procedure does not introduce additional training objectives. 
+
+3.5 From Predicted Events to Interactions 
+
+Given the predicted remaining dwell time ˆ 𝑟 𝑡 𝑢 and future event sequence ˆ 𝑌 𝑡 𝑢 , we reconstruct each agent’s future cell-based trajectory using Expand (·) . Future interactions are then constructed using the same spatial and temporal criteria defined in Section 2. For each agent pair, an interaction is identified when their predicted trajectories satisfy the corresponding spatial condition for at least 𝛿 overlapping time steps. The resulting predictions are ˆI𝑡 +1: 𝑡 +𝐻 = Interact 
+
+ ˆ𝑋 𝑡 +1: 𝑡 +𝐻 𝑢 | 𝑢 ∈ U 
+
+
+
+.
+
+Each predicted interaction contains the participating agents, interaction location, and start and end times. The interac-tions are ordered by their predicted start times, producing the final ST-IOP prediction. 
+
+3.6 Computational Complexity 
+
+The computational cost of InteractDiff consists of mobility forecasting and interaction construction. Let 𝐿 denote the history length, 𝐾 the number of future event slots, 𝑆 the number of denoising steps, 𝑑 the hidden dimension, and ℓ
+
+the number of Transformer layers. For each agent-anchor sample, history self-attention requires 𝑂 (ℓ𝐿 2𝑑 ) operations, while future-event self-attention across 𝑆 denoising steps requires 𝑂 (𝑆ℓ𝐾 2𝑑 ). With dense categorical prediction over 
+
+𝑀 spatial cells, output vocabulary scoring additionally requires 𝑂 (𝑆𝐾𝑀𝑑 ) operations. After forecasting the 𝑁 agents, reconstructing their dense trajectories takes 𝑂 (𝑁 𝐻 ) time. Interaction construction requires 𝑂 (𝑁 2𝐻 ) operations over horizon 𝐻 , although spatial indexing can reduce the number of candidate agent pairs examined at each time step. 
+
+4 The InteractDiff++ Model: Probabilistic ST-IOP 
+
+The original InteractDiff decoder produces one future trajectory per agent. However, multiple mobility futures may be plausible from the same history, and these alternatives can lead to different interactions and interaction orders. We therefore extend InteractDiff with an inference-time procedure, InteractDiff++, that retains multiple future trajectories and propagates their uncertainty to interaction prediction. The trained model and its training objective remain unchanged. 
+
+4.1 Overview 
+
+As illustrated in Figure 4, InteractDiff++ consists of three steps. First, reachability-constrained decoding retains multiple candidate paths for each agent. Second, probabilities of the decoding decisions are combined into a relative confidence weight for each retained path. Third, weighted paths are sampled to form joint mobility scenarios, from which we estimate the occurrence and relative order of future interactions. This procedure captures uncertainty over alternative futures without retraining the underlying diffusion model. 
+
+> Manuscript submitted to ACM
+
+Deterministic and Probabilistic Spatio-Temporal Interaction Order Prediction from Human Mobility 13 History & Trained Model           
+
+> InteractDiff
+> Reachable Multi-Path Decoding
+> ✕
+> reachable region
+> history path
+> ✕out of reach
+> Path Weighting
+> path probabilities
+> 0.52 0.31 0.17
+> Joint Scenarios Interaction Probabilities
+> t+1
+> 0.9
+> t+2
+> 0.5
+> 0.3
+> …
+> t+H
+> 0.7
+> 0.2
+> (frozen weights)
+> candidate future paths
+> SR
+> S2S1
+> Ia≺Ib0.8
+> order probability P(Iabefore Ib)
+> Order Probabilities
+
+…
+
+> Interactions over time
+> t+H
+> t+2
+> …
+> t+1
+> t+H
+> t+2
+> …
+> t+1
+> t+H
+> t+2
+> t+1
+
+…
+
+> edge width = share of scenarios
+
+Fig. 4. Overview of the InteractDiff++ pipeline. The frozen trained InteractDiff model generates multiple reachability-constrained future paths for each agent without retraining. Decoder-derived confidence weights guide the sampling of joint mobility scenarios, from which interaction-occurrence probabilities and conditional interaction-order probabilities are estimated. 
+
+4.2 Reachability-Constrained Multi-Path Decoding 
+
+Unrestricted branching over the spatial vocabulary makes multi-path decoding expensive and can produce implausibly large movements. We therefore restrict each predicted departure to spatially reachable cells while retaining several candidate paths. 
+
+4.2.1 Spatial Reachability. The quadtree contains cells of different sizes, so geometric adjacency alone does not describe possible movements. Let 𝐵 (𝑐 ) denote the rectangular region of cell 𝑐 ∈ C . We define the distance between two cells by 
+
+𝑑 min (𝑐, 𝑐 ′) = min       
+
+> x∈𝐵 (𝑐 ),y∈𝐵 (𝑐 ′)
+
+∥x − y∥2.
+
+To determine the movement threshold, we collect Euclidean displacements between consecutive observations with a cell change, using only training data. For the synthetic datasets, consecutive observations are separated by five minutes. Let Dmove denote these displacements, and define 
+
+𝜂 = 𝑄 𝛼 (D move ),
+
+where 𝑄 𝛼 is the empirical 𝛼 -quantile. A destination is considered reachable from cell 𝑐 when its minimum geometric distance from 𝑐 does not exceed 𝜂 . Because a departure event moves to a different cell, the set of candidate destination cells is 
+
+R ( 𝑐 ) = {𝑐 ′ ∈ C \ { 𝑐 } : 𝑑 min (𝑐, 𝑐 ′) ≤ 𝜂 }.
+
+For the first future departure, the preceding cell is the agent’s current cell. For later departures, it is the cell selected at the previous event. The threshold and reachable-cell sets are determined before inference and require no additional learnable parameters. During decoding, the model computes destination-cell logits only for reachable cells and the end-of-sequence (EOS) token, and applies softmax normalization over these candidates. Unreachable cells are excluded from selection. If no destination cell is reachable, EOS is the only valid option, and the agent remains in its last cell for the remaining prediction horizon. The resulting probabilities are used for both candidate selection and path-confidence estimation. 
+
+Multi-Path Generation. Starting from the current mobility state, we retain alternative predictions of the remaining dwell time and expand each future event using candidate reachable cells and departure durations. At each decoding step, candidate paths are expanded using alternative token predictions, scored using their decoding traces, and pruned 
+
+Manuscript submitted to ACM 14 Li et al. to retain a bounded number of paths. The resulting candidate set for agent 𝑢 is 
+
+T 𝑡 𝑢 = { ˆ𝑇 𝑡 𝑢,𝜉 }Ξ𝑢,𝑡  
+
+> 𝜉 =1
+
+, Ξ𝑢,𝑡 ≤ Ξ,
+
+where Ξ is the maximum number of retained paths. Each retained path specifies a prediction of the remaining dwell time followed by an ordered sequence of future mobility events. These paths may differ in their departure times, visited cells, and dwell durations, allowing alternative future trajectories to be reconstructed over the same prediction horizon. 
+
+4.3 Decoding-Trace Path Confidence 
+
+The masked diffusion decoder does not provide an autoregressive likelihood for an entire future path. We instead score each retained path using the probabilities of the token decisions made during its decoding trace. Let A𝑡 𝑢,𝜉 denote these scored decisions and 𝑝 𝜃 (𝑎 | S𝑎 ) the probability assigned to decision 𝑎 under the decoder state when it was made. For destination-cell decisions (including termination), probabilities are obtained by normalizing over reachable cells and EOS, while remaining-dwell and departure-duration decisions use their corresponding decoder distributions. Because paths can contain different numbers of predicted events, we use the mean log-confidence ¯ℓ ( ˆ𝑇 𝑡 𝑢,𝜉 ) = 1
+
+|A 𝑡 𝑢,𝜉 |∑︁ 𝑎 ∈ A 𝑡 𝑢,𝜉 
+
+log 𝑝 𝜃 (𝑎 | S𝑎 ).
+
+We then normalize these scores over the retained paths: 
+
+𝜔 𝑡 𝑢,𝜉 = exp   ¯ℓ ( ˆ𝑇 𝑡 𝑢,𝜉 )ÍΞ𝑢,𝑡  
+
+> 𝑗 =1
+
+exp   ¯ℓ ( ˆ𝑇 𝑡 𝑢,𝑗 ) .
+
+Thus Í𝜉 𝜔 𝑡 𝑢,𝜉 = 1. These are relative decoding-trace weights over the retained paths, not exact trajectory probabilities. We use them as sampling weights for constructing future mobility scenarios. 
+
+4.4 Probabilistic Interaction Construction 
+
+4.4.1 Sampling Joint Mobility Scenarios. A mobility scenario specifies one retained future path for every agent. For scenario 𝑚 , we independently sample a path index 𝜉 (𝑚 ) 
+
+> 𝑢
+
+for each agent 𝑢 according to 𝜔 𝑡 𝑢,𝜉 . This yields a factorized approximation to the joint future distribution, 
+
+b𝑃 (𝑆 𝑚 ) =
+
+Ö 
+
+> 𝑢 ∈ U
+
+𝜔 𝑡 𝑢,𝜉 (𝑚 )
+
+> 𝑢
+
+.
+
+After reconstructing the selected paths into dense trajectories, we apply the original strong- and weak-interaction rules to obtain the interaction observations in scenario 𝑚 :
+
+I (𝑚 ) 
+
+> 𝑤
+
+= Interact 
+
+ 
+
+ˆ𝑋 𝑡 +1: 𝑡 +𝐻 𝑢,𝜉 (𝑚 )
+
+> 𝑢
+
+: 𝑢 ∈ U 
+
+ 
+
+,
+
+where 𝑤 denotes the forecast window. Enumerating every path combination would require up to Î𝑢 ∈ U Ξ𝑢,𝑡 scenarios, so we instead sample 𝑅 joint futures. Since each scenario is drawn according to the path weights, all sampled scenarios receive equal weight when estimating interaction probabilities. 
+
+4.4.2 Interaction Occurrence Probability. We estimate interaction occurrence probabilities at individual future time steps. Each interaction observation is identified by its agent pair, time step, and the spatial cells occupied by the corresponding agents. Strong and weak interactions are evaluated separately using their respective spatial conditions. 
+
+> Manuscript submitted to ACM
+
+Deterministic and Probabilistic Spatio-Temporal Interaction Order Prediction from Human Mobility 15 For an interaction observation 𝑒 in prediction window 𝑤 , its occurrence probability is estimated as 
+
+b𝑃 𝑤 (𝑒 ) = 1
+
+𝑅 
+
+> 𝑅
+
+∑︁ 
+
+> 𝑚 =1
+
+I [𝑒 occurs in scenario 𝑚 ] .
+
+Here, occurrence is determined from the time-step interaction observations represented by the continuous interactions in I (𝑚 ) 
+
+> 𝑤
+
+. Thus, an interaction receives a higher estimated probability when it occurs at the same time and locations in more sampled scenarios. 
+
+4.4.3 Interaction Order Probability. Interaction ordering concerns the relative start times of distinct interactions rather than individual time-step observations. We therefore group consecutive observations involving the same agent pair and spatial cells into one continuous interaction. Each sampled scenario produces a possible sequence of such interactions, ordered by their start times. To evaluate ordering uncertainty, we identify corresponding interactions between the ground truth and each sampled scenario using one-to-one temporal-overlap matching. For each pair of ground-truth interactions, we estimate the probability of their relative order from the scenarios in which both interactions are matched. Specifically, the probability is the proportion of these scenarios that predict the corresponding order. If no scenario matches both interactions, the ordering probability is undefined. The detailed matching and evaluation protocol is described in Section 5. 
+
+4.5 Inference Complexity 
+
+The additional computational cost of InteractDiff++ arises from multi-path decoding and interaction construction across sampled joint mobility scenarios. For each agent, the historical representation is computed once and shared across candidate paths. Let 𝐿 and 𝐾 denote the historical and future event lengths, 𝑑 the hidden dimension, and ℓ the number of Transformer layers. Let 𝑃 denote the total number of denoiser evaluations across retained and intermediate candidate paths. The inference cost is approximately 
+
+𝑂  ℓ𝐿 2𝑑 + 𝑃ℓ𝐾 2𝑑  ,
+
+where the first term corresponds to shared history encoding and the second to future-event denoising. Reachability constraints restrict the destination logits to admissible cells. Consequently, the cell-scoring cost depends on the candidate sets encountered during decoding rather than requiring the full spatial vocabulary at every decision. For 𝑁 agents and a prediction horizon of 𝐻 time steps, interaction construction requires 𝑂 (𝑁 2𝐻 ) operations per scenario. Across 𝑅 sampled scenarios, the worst-case interaction-construction cost is therefore 𝑂 (𝑅𝑁 2𝐻 ). By retaining at most Ξ final paths per agent and sampling 𝑅 joint scenarios, InteractDiff++ avoids enumerating all possible combinations of agent paths, which could require up to Î𝑢 ∈ U Ξ𝑢,𝑡 joint futures. 
+
+5 Experimental Evaluation 
+
+This section outlines the research questions, datasets, baselines, evaluation metrics, experimental setup, and results. Specifically, Section 5.1 presents the research questions. In Section 5.2, we describes the datasets, preprocessing, and data splitting. We evaluate InteractDiff on deterministic ST-IOP in Section 5.3, covering baseline comparisons, ablation studies, sensitivity analyses, and generalization to held-out agents. Finally, Section 5.4 examines InteractDiff++ on probabilistic ST-IOP, focusing on multi-path coverage as well as probabilistic interaction occurrence and ordering. 
+
+> Manuscript submitted to ACM
+
+16 Li et al. 
+
+5.1 Research Questions 
+
+We organize the experiments around five questions. 
+
+• Q1: How accurately does InteractDiff predict future trajectories, interactions, and interaction orders on ST-IOP problem compared with existing methods across different environments? Is it effective under both same-cell strong interactions and relaxed spatial-proximity weak interactions? 
+
+• Q2: How do individual model components contribute to the performance of InteractDiff? 
+
+• Q3: How sensitive is InteractDiff to the lookback window, prediction horizon, interaction-overlap threshold, and spatial granularity? 
+
+• Q4: How well does InteractDiff generalize to held-out agents excluded from training? 
+
+• Q5: How effectively does InteractDiff++ represent alternative mobility futures and quantify uncertainty in future interaction occurrence and order? 
+
+5.2 Datasets, Preprocessing and Splitting 
+
+This subsection provides experimental details on the datasets and preprocessing, covering spatial discretization using a quadtree, mobility event and interaction construction, and data splitting. 
+
+5.2.1 Datasets. We evaluate InteractDiff on three simulated human mobility datasets and two real-world taxi trajectory datasets, while InteractDiff++ is evaluated solely on simulated datasets for illustration. The simulated datasets provide controlled mobility observations and complete agent trajectories, while the real-world datasets allow us to examine the applicability of the framework to observed mobility patterns with different temporal resolutions and trajectory characteristics. 
+
+Simulator Benchmark. We construct our primary benchmark using the Patterns of Life simulator [1] and the open-source mobility dataset generation toolkit. 1 The simulator generates human mobility trajectories based on activity patterns and configurable urban environments. We consider three metropolitan regions: Atlanta (ATL Metro), San Francisco (SFCO), and Beijing. For each region, we simulate 3,000 agents under identical behavioral configurations and retain 30 days of mobility observations. All simulated trajectories are sampled at five-minute intervals, producing 288 observations per agent per day and approximately 25.9 million location records per dataset. Although the behavioral configurations are shared, the three regions exhibit different spatial distributions and mobility characteristics, providing heterogeneous environments for evaluating ST-IOP. 
+
+Real-World Mobility Data. To assess the applicability of InteractDiff to observed mobility data, we conduct additional experiments on two public taxi trajectory datasets from Rome [3] and Porto [23]. The Rome dataset contains GPS observations collected during February–March 2014. We construct one-minute trajectory sequences using observed GPS readings, retaining the nearest reading within a 15-second tolerance of each sampling timestamp. The resulting dataset contains approximately 3.0 million retained observations. The Porto dataset contains taxi trajectories collected from July 2013 to June 2014. We reconstruct trajectories at their native 15-second resolution and remove invalid, duplicated, and discontinuous observations. After preprocessing, the full Porto collection contains approximately 82.4 million observations. For consistency with the other datasets, we restrict our experiments to July 1–30, 2013, yielding approximately 6.6 million retained observations in the experimental subset. 
+
+> 1https://github.com/onspatial/generate-mobility-dataset Manuscript submitted to ACM
+
+Deterministic and Probabilistic Spatio-Temporal Interaction Order Prediction from Human Mobility 17 
+
+> Table 2. Statistics of the datasets, spatial discretization configurations, and resulting quadtrees. Spatial tokens denote all occupied leaf cells in the quadtree.
+
+Statistic ATL Metro SFCO Beijing Rome Porto 
+
+Mobility Data 
+
+Agents 3,000 3,000 3,000 316 430 Duration (days) 30 30 30 30 30 ∗
+
+Retained records 25.9M 25.9M 25.9M 3.0M 6.6M Sampling interval 5 min 5 min 5 min 1 min 15 sec 
+
+Spatial Discretization 
+
+Maximum depth 𝐷 14 13 14 8 8Leaf capacity 𝛽 4 4 4 64 64 Finest cell width (m) 1.62 1.57 2.43 256 256 Total quadtree nodes 38,753 69,093 41,073 29,729 26,993 Spatial tokens (occupied leaves) 18,485 31,519 18,137 7,904 7,242 Unlike the complete simulated trajectories, the real-world datasets contain incomplete recording periods and irregular observation availability. We therefore construct samples only from eligible contiguous segments without interpolating across missing trajectories. 
+
+5.2.2 Quadtree and Trajectories. We discretize the spatial domain of each dataset using a point-region (PR) quadtree constructed from unique location coordinates. Each valid location observation is mapped to a quadtree leaf cell, whose identifier serves as a discrete spatial token for mobility modeling. Unlike fixed-grid partitioning, the quadtree adaptively subdivides the spatial domain, producing finer cells in dense regions and coarser cells in sparse regions. For the simulated datasets, we construct quadtrees using the unique coordinates over the 30-day simulation period, with a leaf capacity of 4 and maximum depths of 13–14. This yields 18,485, 31,519, and 18,137 occupied leaf cells for ATL Metro, SFCO, and Beijing, respectively. For the real-world datasets, we construct quadtrees from the unique cleaned GPS coordinates over their respective 30-day observation periods, using a leaf capacity of 64 and a maximum depth of 8. The resulting spatial vocabularies contain 7,904 and 7,242 leaf cells for Rome and Porto, respectively. The spatial partitions are constructed using coordinates from all agents and dates within the selected periods, while the corresponding validation and test trajectories remain excluded from model training. We then aggregate consecutive observations mapped to the same quadtree cell into mobility events, each represented by a cell identifier and its dwell duration. This event-level representation reduces redundant observations of stationary locations while preserving the sequence and duration of spatial transitions. Table 2 summarizes the dataset characteristics and spatial discretization statistics. 
+
+5.2.3 Interaction Construction. We construct spatio-temporal interactions from cell-based trajectories using the def-initions introduced in Section 2. We consider two interaction types. A strong interaction occurs when two agents occupy the same quadtree leaf cell at the same timestamp. A weak interaction occurs when two agents occupy distinct leaf cells sharing the same immediate parent cell. strong and weak interactions are mutually exclusive. For both interaction types, we require the corresponding spatial condition to hold for at least 𝛿 consecutive time steps. In the main experiments, we set 𝛿 = 1, corresponding to one observation interval: 5 minutes for the simulated datasets, 1 
+
+> ∗While the original Porto dataset contains 365 days of taxi records, we restrict our experiments to 30 days, to maintain consistency across datasets. Manuscript submitted to ACM
+
+18 Li et al. 
+
+> Table 3. Number of trajectory prediction instances across data splits.
+
+Dataset Training Validation Testing Heldout Total 
+
+ATL Metro 1,144,800 280,800 93,600 23,400 1,542,600 SFCO 1,144,800 280,800 93,600 23,400 1,542,600 Beijing 1,144,800 280,800 93,600 23,400 1,542,600 Rome 283,914 67,905 67,323 17,985 437,127 Porto 148,696 34,165 32,908 7,109 222,878 minute for Rome, and 15 seconds for Porto. Each interaction has the information of the participating agents (who), spatial information (where), and interaction start and end times (when and how long). The same construction procedure is applied to ground-truth and predicted trajectories to ensure consistent evaluation. 
+
+5.2.4 Data Splitting. All five datasets follow a chronological split of 20 training days, 5 validation days, and 5 test days. We additionally partition 20% agents as held-out set, and held-out agents are evaluated separately during the test period. Note the quadtree partitions are constructed from the selected datasets before splitting trajectory samples and are shared across agent cohorts and temporal splits. Consequently, the held-out evaluation measures generalization to unseen agents under a common spatial vocabulary. Table 3 summarizes the number of trajectory prediction instances obtained after preprocessing and data splitting. These counts represent eligible prediction windows rather than independent trajectories, and depend on the observation availability, sampling frequency, and trajectory continuity. For interaction prediction, Table 4 summarizes the Strong and Weak interaction statistics for each dataset and data split. 
+
+> Table 4. Number of interactions across datasets by split and interaction type.
+
+Dataset Type Training Validation Testing Heldout Total 
+
+ATL Metro Strong 2,799,842 723,293 657,702 37,498 4,218,335 Weak 5,152,363 1,351,148 1,265,044 81,125 7,849,680 SFCO Strong 2,458,979 625,356 563,548 34,769 3,682,652 Weak 3,955,896 1,017,648 926,679 58,481 5,958,704 Beijing Strong 2,938,521 744,346 678,321 43,957 4,405,145 Weak 4,875,505 1,240,958 1,150,341 67,051 7,333,855 Rome Strong 423,849 105,098 91,400 5,790 626,137 Weak 340,842 81,049 78,598 5,203 505,692 Porto Strong 307,375 65,839 66,051 3,456 442,721 Weak 503,771 106,954 109,250 5,438 725,413 
+
+5.3 Evaluation of InteractDiff: Deterministic ST-IOP 
+
+In this subsection, we describe the two types of baselines used in our experiments, followed by the evaluation metrics and implementation details. Finally, we present the experimental results and discussion, covering the performance of InteractDiff, ablation studies, sensitivity analyses, and generalization to held-out agents. 
+
+> Manuscript submitted to ACM
+
+Deterministic and Probabilistic Spatio-Temporal Interaction Order Prediction from Human Mobility 19 
+
+5.3.1 Baselines. We compare InteractDiff with two groups of baselines: trajectory-based forecasting methods and temporal link prediction methods. 
+
+Trajectory-based Baselines. These baselines first predict individual trajectories and then derive future interactions using the exact same procedure as InteractDiff. Therefore, differences in interaction prediction performance mainly reflect differences in the quality of future mobility forecasting. 
+
+• Markov [8]: A commonly used model for sequence prediction. It considers each location as a state and makes predictions based on a transition matrix between these states. 
+
+• LSTM [11]: A recurrent neural network with long short-term memory units to encode historical trajectory information and predict future mobility. 
+
+• AttnLSTM [21]: An LSTM-based model with an attention mechanism over historical trajectory states, allowing the model to focus on more relevant parts of the observed history. 
+
+• GRU [4]: A variant of RNN with gated recurrent units to model sequential mobility patterns and forecast future trajectories. 
+
+• FLASHBACK++ [6]: A semantic RNN-based mobility prediction model that captures long-term periodic patterns by “flashing back” to historical contexts similar to the current state. We adapt it to operate on our spatial discretized cells. 
+
+• THP [50]: A Transformer-based temporal point process that models event types and occurrence times. We treat quadtree cell entries as typed events and dwell durations as inter-event gaps, then autoregressively predict future cells and waiting times. 
+
+• DSTPP [45]: A diffusion-based spatio-temporal point process model that jointly denoises the time gap and location of the next event. We adapt it by treating each event as a cell-dwell pair, where the cell centroid is the event location and the dwell duration is the inter-event time. 
+
+• DiffTraj [48]: A diffusion model that generates continuous GPS trajectories using a U-Net denoiser. We adapt it for forecasting by conditioning on observed cell-centroid history and dwell features, generating future coordinates at the dataset’s sampling interval, and mapping them back to quadtree cells. 
+
+• GenMove [18]: A masked conditional diffusion framework that supports multiple mobility tasks through spatial embeddings and historical context. Our adapted implementation uses quadtree-cell embeddings and masks the entire future during forecasting, decoding the generated embeddings into future cells. 
+
+Temporal Link Prediction Baselines. We also compare against temporal link prediction baselines that directly predict future edges. Because these methods do not generate individual trajectories, trajectory metrics are inapplicable. Their interaction prediction and ordering performance are reported in a separate table. 
+
+• TGN [29]: A neural temporal graph model for link prediction that maintains dynamic node memories and updates them using historical edges. 
+
+• EdgeBank [28]: A memory-based temporal link prediction baseline. It predicts future interactions by retaining recently observed historical interactions within a fixed memory window. 
+
+• DyGFormer [43]: A Transformer-based dynamic graph model for temporal link prediction. We include it as a stronger sequence-modeling baseline for future interaction prediction. 
+
+5.3.2 Evaluation Metrics. We evaluate InteractDiff along three dimensions: (i) trajectory forecasting, (ii) interaction prediction, and (iii) interaction-order prediction. The probabilistic evaluation of InteractDiff++ is presented separately. 
+
+> Manuscript submitted to ACM
+
+20 Li et al. 
+
+Trajectory Forecasting Metrics. For trajectory-based methods, we first evaluate the quality of predicted future mobility. Let 𝑋 𝑡 +1: 𝑡 +𝐻 𝑢 and ˆ 𝑋 𝑡 +1: 𝑡 +𝐻 𝑢 denote the ground-truth and predicted sequences of spatial cell IDs over the next 𝐻 
+
+time steps, respectively. We report trajectory accuracy TrajAcc [↑] 
+
+TrajAcc = 1
+
+|S| ∑︁ (𝑢,𝑡 ) ∈ S 
+
+I  ˆ𝑋 𝑡 +1: 𝑡 +𝐻 𝑢 = 𝑋 𝑡 +1: 𝑡 +𝐻 𝑢 
+
+ ,
+
+where S is the set of evaluated instances. This metric counts a prediction as correct only if the entire predicted future sequence matches the ground truth for each instance. We also evaluate remaining-dwell prediction. Let 𝑟 𝑡 𝑢 be the ground-truth remaining dwell time and ˆ 𝑟 𝑡 𝑢 be the predicted remaining dwell time. Remaining dwell mean absolute error is RemMAE [↓] 
+
+RemMAE = 1
+
+|S| ∑︁ (𝑢,𝑡 ) ∈ S 
+
+ˆ𝑟 𝑡 𝑢 − 𝑟 𝑡 𝑢 .
+
+Interaction Prediction Metrics. We evaluate interaction prediction using Precision [↑] , Recall [↑] , and F1-score [↑] ,computed separately for strong and weak interactions. Within each forecasting window, an interaction at a time step is correctly predicted if its agent pair, time step and spatial cells of both agents match the ground truth. Let I𝑤 
+
+and ˆI𝑤 denote the ground-truth and predicted interaction sets for forecasting window 𝑤 , respectively, expanded into individual pair, cell, time-step observations. For each interaction type, we compute Precision =
+
+Í𝑤 ∈ W | ˆI𝑤 ∩ I 𝑤 |
+
+Í𝑤 ∈ W | ˆI𝑤 | , Recall =
+
+Í𝑤 ∈ W | ˆI𝑤 ∩ I 𝑤 |
+
+Í𝑤 ∈ W |I 𝑤 | , F1 = 2 · Precision · Recall Precision + Recall ,
+
+where W is the set of evaluated forecasting windows. Note because temporal link prediction baselines do not predict future locations, we evaluate them using pair-level interaction metrics that only require matching agent pairs and time steps, without enforcing spatial cell agreement. 
+
+Interaction Order Metrics. We evaluate interaction-order prediction using Kendall’s 𝜏 [↑] and Spearman’s 𝜌 [↑] ,computed separately for strong and weak interactions. Within each forecasting window, consecutive observations sharing the same agent pair and spatial cells are grouped into one continuous interaction. Predicted and ground-truth interactions are matched one-to-one. A valid match requires the same interaction identity and at least one overlapping time step. When multiple assignments are possible, we maximize total temporal overlap, using the number of matched interactions to break ties. The matched interactions are ranked by increasing start time, with ties resolved by decreasing duration and canonical interaction identity. We then compare their predicted and ground-truth rankings using Kendall’s 
+
+𝜏 and Spearman’s 𝜌 . Let 𝑚 𝑤 denote the number of matched episodes in window 𝑤 , and let 𝐶 𝑤 and 𝐷 𝑤 be the numbers of concordant and discordant pairs among these episodes, respectively. Kendall’s 𝜏 is computed as 
+
+𝜏 =
+
+Í𝑤 ∈ W + (𝐶 𝑤 − 𝐷 𝑤 )
+
+Í𝑤 ∈ W +
+
+ 𝑚 𝑤 
+
+> 2
+
+ ,
+
+where W+ = {𝑤 ∈ W : 𝑚 𝑤 ≥ 2}. Only pairs of episodes belonging to the same forecasting window are compared. A pair is concordant if its predicted and ground-truth relative orders agree, and discordant otherwise. For Spearman’s 𝜌 ,we restrict both sequences to the matched episodes and recompute their consecutive ranks. Let 𝑝 𝑤,𝑖 and 𝑟 𝑤,𝑖 denote the predicted and ground-truth ranks of matched episode 𝑖 in window 𝑤 . The window-level correlation is 
+
+𝜌 𝑤 =
+
+Í𝑚 𝑤  
+
+> 𝑖 =1
+
+(𝑝 𝑤,𝑖 − ¯𝑝 𝑤 )( 𝑟 𝑤,𝑖 − ¯𝑟 𝑤 )√︃ Í𝑚 𝑤  
+
+> 𝑖 =1
+
+(𝑝 𝑤,𝑖 − ¯𝑝 𝑤 )2√︃ Í𝑚 𝑤  
+
+> 𝑖 =1
+
+(𝑟 𝑤,𝑖 − ¯𝑟 𝑤 )2
+
+,
+
+> Manuscript submitted to ACM
+
+Deterministic and Probabilistic Spatio-Temporal Interaction Order Prediction from Human Mobility 21 where ¯ 𝑝 𝑤 and ¯ 𝑟 𝑤 are the mean predicted and ground-truth ranks, respectively. The reported Spearman correlation is 
+
+𝜌 = 1
+
+|W + |∑︁ 𝑤 ∈ W +
+
+𝜌 𝑤 .
+
+5.3.3 Implementation Details and Environment. 
+
+Model and Prediction Settings. InteractDiff uses 128-dimensional embeddings, a 2-layer Transformer history encoder, and a 2-layer Transformer denoising decoder, each with 4 attention heads and dropout 0.1. We assign equal weights of 1 .0 to the terms in the training objective. For the simulated datasets, the model observes 𝐿 = 32 historical mobility events and forecasts 𝐻 = 36 five-minute steps (3 hours), using up to 𝐾 = 12 future event slots. This choice suits dwell-heavy trajectories, in which agents often remain in the same cell across multiple time steps. For the real-world datasets, taxi trip durations are much shorter. Therefore, for Rome, we use 𝐿 = 10 historical mobility events and predict the future 𝐻 = 5 one-minute steps with up to 𝐾 = 5 future event slots, whereas Porto uses 𝐿 = 20 historical events and forecasts 𝐻 = 10 15-second steps with up to 𝐾 = 10 future event slots. 
+
+Masking and Inference Setting. We use 50 diffusion steps. During training, a diffusion step 𝑠 is uniformly sampled from {1, . . . , 50 }, and each eligible future event slot is independently masked with probability 𝑠 /50. The cell and duration of a selected event are masked jointly. At inference, all future event slots are initially masked, and the target number of masked slots decreases linearly over the 50-step denoising schedule. At each decoding iteration, the model reveals the slots with the highest predicted cell confidence. 
+
+Optimization and Environment. We train InteractDiff using AdamW for 20 epochs with a learning rate of 10 −3,weight decay of 10 −4, and batch size 128. All results are averaged across 3 random seed runs. Experiments are conducted on a Linux server equipped with NVIDIA RTX A6000 GPUs using Python 3.10. 
+
+5.3.4 Experimental Results and Discussion. 
+
+Model Performance (Q1). Table 5 compares InteractDiff with trajectory-based baselines on the three synthetic datasets. InteractDiff consistently achieves the best trajectory prediction, improving trajectory accuracy by 29.1– 31.9% and reducing remaining-dwell MAE by 44.3–48.0% over the strongest baselines. These improvements translate into strong interaction prediction, with F1 gains of 29.0–40.5% and 11.0–13.4% for strong and weak interactions, respectively. The model also achieves the highest ordering correlations across all three datasets. We further evaluate InteractDiff on the real-world Rome and Porto datasets, as shown in Table 6. InteractDiff achieves the best trajectory accuracy, interaction F1, and ordering correlations on both datasets. Compared with the strongest baselines, the improvements are more modest for trajectory accuracy. The gains are more pronounced for interaction prediction, particularly on Porto, where strong and weak interaction F1 improve by 16.1% and 16.0%, respectively. However, remaining-dwell prediction shows mixed results, with a slight improvement on Porto but higher error on Rome. Overall, these results demonstrate the effectiveness of our approach. We additionally evaluate temporal link prediction baselines, which directly forecast future interactions without generat-ing individual mobility trajectories. Because these methods must score every candidate agent pair at every future time step, evaluating them on the full population is computationally prohibitive. We therefore evaluate them on 30 sampled agents paired with all other agents on the ATL Metro dataset, yielding 125.7M edge decisions per interaction type. Note even in this reduced setting, TGN runs out of memory (OOM) for weak interactions. Since these methods predict edges 
+
+> Manuscript submitted to ACM
+
+22 Li et al. 
+
+Table 5. Performance of InteractDiff relative to trajectory-based baselines on the simulated datasets. The best and second-best results are highlighted in bold and underlined, respectively. Improve (%) is the relative gain of InteractDiff over the best baseline (relative error reduction for RemMAE). Markov is deterministic and yields identical results across runs. 
+
+Data Model Trajectory Pred. Strong Interactions Weak Interactions TrajAcc RemMAE F1 𝝉 𝝆 F1 𝝉 𝝆 
+
+Markov 0.517 ± 0.000 5.744 ± 0.000 0.330 ± 0.000 0.361 ± 0.000 0.479 ± 0.000 0.758 ± 0.000 0.366 ± 0.000 0.446 ± 0.000 
+
+LSTM 0.585 ± 0.002 3.052 ± 0.015 0.725 ± 0.010 0.848 ± 0.002 0.848 ± 0.005 0.842 ± 0.001 0.828 ± 0.002 0.857 ± 0.003 
+
+GRU 0.581 ± 0.002 3.122 ± 0.031 0.715 ± 0.017 0.843 ± 0.002 0.838 ± 0.002 0.837 ± 0.004 0.822 ± 0.003 0.848 ± 0.004 
+
+AttnLSTM 0.580 ± 0.000 3.134 ± 0.025 0.711 ± 0.009 0.844 ± 0.002 0.840 ± 0.005 0.837 ± 0.002 0.826 ± 0.001 0.853 ± 0.004 
+
+Flashback++ 0.583 ± 0.002 3.111 ± 0.008 0.708 ± 0.015 0.839 ± 0.002 0.833 ± 0.004 0.834 ± 0.000 0.819 ± 0.002 0.844 ± 0.004 
+
+THP 0.054 ± 0.008 7.171 ± 0.115 0.581 ± 0.005 0.309 ± 0.006 0.356 ± 0.020 0.687 ± 0.003 0.284 ± 0.005 0.384 ± 0.014 
+
+DSTPP 0.335 ± 0.049 7.345 ± 0.107 0.498 ± 0.002 0.232 ± 0.015 0.244 ± 0.006 0.591 ± 0.006 0.211 ± 0.018 0.243 ± 0.016 
+
+DiffTraj 0.152 ± 0.020 18 .415 ± 0.679 0.137 ± 0.019 0.201 ± 0.022 0.251 ± 0.010 0.219 ± 0.021 0.173 ± 0.025 0.243 ± 0.012 
+
+GenMove 0.106 ± 0.048 18 .411 ± 2.068 0.520 ± 0.081 0.295 ± 0.008 0.333 ± 0.012 0.639 ± 0.049 0.271 ± 0.001 0.339 ± 0.004 
+
+InteractDiff 0.760 ± 0.002 1.690 ± 0.022 0.935 ± 0.002 0.979 ± 0.001 0.882 ± 0.005 0.934 ± 0.000 0.958 ± 0.001 0.887 ± 0.004 
+
+> ATL Metro
+
+Improve (%) 29 .9 44 .6 29 .0 15 .4 4.0 11 .0 15 .7 3.6
+
+Markov 0.499 ± 0.000 5.726 ± 0.000 0.261 ± 0.000 0.371 ± 0.000 0.555 ± 0.000 0.703 ± 0.000 0.330 ± 0.000 0.524 ± 0.000 
+
+LSTM 0.553 ± 0.003 3.002 ± 0.022 0.637 ± 0.021 0.844 ± 0.006 0.838 ± 0.003 0.805 ± 0.004 0.839 ± 0.004 0.855 ± 0.001 
+
+GRU 0.550 ± 0.006 3.085 ± 0.059 0.637 ± 0.010 0.835 ± 0.008 0.825 ± 0.006 0.798 ± 0.001 0.831 ± 0.005 0.843 ± 0.001 
+
+AttnLSTM 0.553 ± 0.001 3.068 ± 0.053 0.616 ± 0.008 0.837 ± 0.003 0.833 ± 0.002 0.800 ± 0.004 0.833 ± 0.002 0.842 ± 0.004 
+
+Flashback++ 0.550 ± 0.002 3.047 ± 0.013 0.621 ± 0.014 0.833 ± 0.008 0.827 ± 0.004 0.796 ± 0.001 0.828 ± 0.005 0.838 ± 0.001 
+
+THP 0.065 ± 0.004 6.993 ± 0.082 0.455 ± 0.006 0.308 ± 0.016 0.343 ± 0.014 0.646 ± 0.004 0.262 ± 0.016 0.337 ± 0.020 
+
+DSTPP 0.337 ± 0.066 7.661 ± 0.088 0.507 ± 0.023 0.179 ± 0.006 0.211 ± 0.009 0.582 ± 0.014 0.185 ± 0.006 0.236 ± 0.009 
+
+DiffTraj 0.095 ± 0.009 20 .347 ± 0.458 0.092 ± 0.011 0.124 ± 0.008 0.160 ± 0.011 0.108 ± 0.019 0.088 ± 0.009 0.141 ± 0.013 
+
+GenMove 0.166 ± 0.051 14 .853 ± 1.935 0.431 ± 0.063 0.270 ± 0.006 0.284 ± 0.021 0.654 ± 0.039 0.263 ± 0.012 0.298 ± 0.018 
+
+InteractDiff 0.714 ± 0.001 1.672 ± 0.005 0.895 ± 0.001 0.983 ± 0.002 0.902 ± 0.002 0.913 ± 0.001 0.975 ± 0.001 0.910 ± 0.003 
+
+> SFCO
+
+Improve (%) 29 .1 44 .3 40 .5 16 .4 7.6 13 .4 16 .2 6.5
+
+Markov 0.496 ± 0.000 5.885 ± 0.000 0.302 ± 0.000 0.311 ± 0.000 0.435 ± 0.000 0.725 ± 0.000 0.286 ± 0.000 0.392 ± 0.000 
+
+LSTM 0.572 ± 0.001 3.111 ± 0.035 0.705 ± 0.014 0.851 ± 0.001 0.856 ± 0.005 0.823 ± 0.000 0.836 ± 0.001 0.855 ± 0.003 
+
+GRU 0.574 ± 0.001 3.150 ± 0.073 0.690 ± 0.010 0.843 ± 0.001 0.842 ± 0.001 0.815 ± 0.005 0.829 ± 0.006 0.848 ± 0.004 
+
+AttnLSTM 0.570 ± 0.000 3.154 ± 0.023 0.702 ± 0.002 0.846 ± 0.000 0.843 ± 0.002 0.818 ± 0.002 0.833 ± 0.002 0.848 ± 0.001 
+
+Flashback++ 0.573 ± 0.002 3.122 ± 0.034 0.682 ± 0.004 0.835 ± 0.002 0.828 ± 0.001 0.810 ± 0.003 0.822 ± 0.004 0.838 ± 0.004 
+
+THP 0.059 ± 0.002 7.221 ± 0.069 0.560 ± 0.003 0.343 ± 0.012 0.418 ± 0.006 0.661 ± 0.004 0.320 ± 0.007 0.430 ± 0.005 
+
+DSTPP 0.302 ± 0.040 7.627 ± 0.042 0.503 ± 0.011 0.218 ± 0.022 0.258 ± 0.015 0.580 ± 0.003 0.204 ± 0.009 0.266 ± 0.007 
+
+DiffTraj 0.128 ± 0.030 19 .737 ± 1.531 0.112 ± 0.022 0.195 ± 0.028 0.250 ± 0.025 0.159 ± 0.028 0.147 ± 0.041 0.209 ± 0.048 
+
+GenMove 0.096 ± 0.037 18 .020 ± 1.731 0.544 ± 0.064 0.288 ± 0.005 0.327 ± 0.015 0.628 ± 0.045 0.292 ± 0.005 0.354 ± 0.012 
+
+InteractDiff 0.757 ± 0.002 1.617 ± 0.004 0.920 ± 0.001 0.980 ± 0.001 0.896 ± 0.003 0.918 ± 0.001 0.968 ± 0.001 0.892 ± 0.002 
+
+> Beijing
+
+Improve (%) 31 .9 48 .0 30 .4 15 .2 4.6 11 .5 15 .7 4.3
+
+without locations, we report pair-level metrics. Although location information could in principle be incorporated into temporal graphs, for example as edge attributes or location-specific nodes, doing so would require substantial modifica-tions to the model architectures or non-trivial data engineering, and the resulting models would no longer correspond to the original baselines. We thus evaluate them as originally designed. Table 7 reports the results. All temporal link prediction baselines achieve very high recall but substantially lower precision than InteractDiff, indicating that they tend to over-predict future interactions. EdgeBank, which predicts future interactions from previously observed ones, is the strongest among them. Compared with the best baseline for each metric, InteractDiff improves F1 by 21.8% and 11.9% and Kendall’s 𝜏 by 47.4% and 32.5% for strong and weak interactions, respectively, at the cost of slightly lower recall (4.3% and 5.4%). These results indicate that deriving interactions from predicted trajectories, which requires agents to be predicted at the same location and time, effectively avoids the over-prediction of direct edge scoring. 
+
+Manuscript submitted to ACM Deterministic and Probabilistic Spatio-Temporal Interaction Order Prediction from Human Mobility 23 
+
+Table 6. Performance of InteractDiff relative to trajectory-based baselines on real-world datasets. The best and second-best results are highlighted in bold and underlined, respectively. Improve (%) is the relative gain of InteractDiff over the best baseline (relative error reduction for RemMAE). Markov is deterministic and yields identical results across runs. N/A indicates undefined ordering correlations due to insufficient matched interactions.        
+
+> Data Model Trajectory Strong Interactions Weak Interactions TrajAcc RemMAE F1
+
+𝝉 𝝆 F1 𝝉 𝝆  
+
+> Markov
+
+0.241 ± 0.000 1.026 ± 0.000 0.397 ± 0.000 0.566 ± 0.000 0.574 ± 0.000 0.099 ± 0.000 0.623 ± 0.000 0.637 ± 0.000  
+
+> LSTM
+
+0.295 ± 0.002 0.743 ± 0.002 0.468 ± 0.008 0.452 ± 0.012 0.431 ± 0.021 0.150 ± 0.004 0.357 ± 0.012 0.382 ± 0.018  
+
+> GRU
+
+0.296 ± 0.001 0.746 ± 0.001 0.465 ± 0.004 0.443 ± 0.010 0.420 ± 0.003 0.151 ± 0.002 0.352 ± 0.018 0.398 ± 0.019  
+
+> AttnLSTM
+
+0.298 ± 0.002 0.748 ± 0.002 0.472 ± 0.009 0.435 ± 0.013 0.421 ± 0.024 0.154 ± 0.002 0.338 ± 0.002 0.389 ± 0.015  
+
+> Flashback++
+
+0.295 ± 0.001 0.746 ± 0.002 0.465 ± 0.003 0.450 ± 0.008 0.429 ± 0.009 0.149 ± 0.003 0.362 ± 0.012 0.405 ± 0.028  
+
+> THP
+
+0.061 ± 0.007 1.035 ± 0.011 0.423 ± 0.005 0.483 ± 0.012 0.516 ± 0.015 0.136 ± 0.003 0.560 ± 0.015 0.577 ± 0.011  
+
+> DSTPP
+
+0.211 ± 0.009 1.443 ± 0.036 0.414 ± 0.008 0.313 ± 0.031 0.299 ± 0.011 0.106 ± 0.005 0.330 ± 0.024 0.345 ± 0.040  
+
+> DiffTraj
+
+0.000 ± 0.000 1.963 ± 0.001 0.001 ± 0.001 0.542 ± 0.295 0.500 ± 0.001 0.001 ± 0.000 N/A N/A GenMove 0.019 ± 0.000 1.684 ± 0.001 0.154 ± 0.009 0.117 ± 0.017 0.075 ± 0.033 0.012 ± 0.000 0.296 ± 0.068 0.291 ± 0.046  
+
+> InteractDiff
+
+0.301 ± 0.002 0.766 ± 0.003 0.479 ± 0.008 0.600 ± 0.010 0.636 ± 0.011 0.165 ± 0.004 0.684 ± 0.008 0.705 ± 0.002  
+
+> Rome Improve (%)
+
+0.8 −3.1 1.5 6.0 10 .8 6.9 9.7 10 .6 
+
+> Markov
+
+0.022 ± 0.000 1.901 ± 0.000 0.137 ± 0.000 0.759 ± 0.000 0.708 ± 0.000 0.099 ± 0.000 0.571 ± 0.000 0.645 ± 0.000  
+
+> LSTM
+
+0.098 ± 0.001 1.408 ± 0.009 0.213 ± 0.007 0.531 ± 0.017 0.599 ± 0.010 0.137 ± 0.005 0.450 ± 0.034 0.527 ± 0.076  
+
+> GRU
+
+0.098 ± 0.001 1.427 ± 0.029 0.213 ± 0.008 0.557 ± 0.040 0.590 ± 0.023 0.137 ± 0.014 0.382 ± 0.155 0.536 ± 0.003  
+
+> AttnLSTM
+
+0.097 ± 0.002 1.437 ± 0.040 0.204 ± 0.013 0.606 ± 0.010 0.677 ± 0.015 0.136 ± 0.008 0.359 ± 0.074 0.544 ± 0.053  
+
+> Flashback++
+
+0.100 ± 0.001 1.438 ± 0.033 0.211 ± 0.004 0.540 ± 0.045 0.592 ± 0.108 0.130 ± 0.015 0.427 ± 0.038 0.510 ± 0.045  
+
+> THP
+
+0.002 ± 0.001 1.704 ± 0.019 0.177 ± 0.008 0.684 ± 0.028 0.728 ± 0.026 0.118 ± 0.002 0.518 ± 0.058 0.694 ± 0.000  
+
+> DSTPP
+
+0.058 ± 0.005 2.452 ± 0.275 0.127 ± 0.023 0.345 ± 0.083 0.292 ± 0.115 0.062 ± 0.013 0.236 ± 0.061 0.225 ± 0.044  
+
+> DiffTraj
+
+0.000 ± 0.000 2.232 ± 0.001 0.001 ± 0.001 N/A N/A 0.001 ± 0.000 N/A N/A GenMove 0.000 ± 0.000 2.157 ± 0.013 0.020 ± 0.009 0.201 ± 0.038 0.168 ± 0.034 0.004 ± 0.001 N/A N/A  
+
+> InteractDiff
+
+0.103 ± 0.001 1.405 ± 0.032 0.247 ± 0.009 0.792 ± 0.027 0.775 ± 0.061 0.159 ± 0.005 0.599 ± 0.042 0.755 ± 0.029  
+
+> Porto Improve (%)
+
+3.4 0.2 16 .1 4.3 6.5 16 .0 5.0 8.8
+
+Table 7. Performance of InteractDiff relative to temporal link prediction baselines on the ATL Metro dataset. Best and second-best results are in bold and underlined, respectively. OOM indicates out-of-memory. 
+
+Strong Interactions Weak Interactions Model Prec. Rec. F1 𝝉 𝝆 Prec. Rec. F1 𝝉 𝝆 
+
+EdgeBank 0.641 0.957 0.768 0.664 0.769 0.731 0.972 0.835 0.723 0.788 TGN 0.017 0.977 0.033 0.641 0.652 OOM OOM OOM OOM OOM DyGFormer 0.099 0.981 0.180 0.372 0.385 0.154 0.985 0.267 0.314 0.418 
+
+InteractDiff 0.931 0.939 0.935 0.979 0.882 0.937 0.932 0.934 0.958 0.887 
+
+Improve (%) +45 .2 −4.3 +21 .8 +47 .4 +14 .7 +28 .2 −5.4 +11 .9 +32 .5 +12 .6
+
+Ablation Study (Q2). We conduct ablation studies to examine the contributions of temporal feature embeddings, causal self-attention and the event-level diffusion decoder. For the diffusion, we replace the diffusion component with a comparable autoregressive model [34], keeping everything else unchanged, to isolate the benefit of diffusion. Table 8 presents the results. Removing temporal feature embeddings reduces trajectory accuracy by 17.4% and strong and weak interaction F1 by 11.0% and 10.9%, respectively. Ordering correlations decline more substantially, with Kendall’s 𝜏 decreasing by 17.6% and 21.3% for strong and weak interactions. This confirms that anchor-time information is important for forecasting 
+
+Manuscript submitted to ACM 24 Li et al.                                                                                                                   
+
+> Table 8. Ablation study of InteractDiff on the ATL Metro dataset. The best results are in bold .
+> Model TrajAcc Strong Weak F1 𝝉 𝝆 F1 𝝉 𝝆
+> Full InteractDiff 0.760 ±0.002 0.935 ±0.002 0.979 ±0.001 0.882 ±0.005 0.934 ±0.000 0.958 ±0.001 0.887 ±0.005
+> w/o temporal feat. 0.627 ±0.001 0.832 ±0.003 0.807 ±0.006 0.723 ±0.006 0.832 ±0.001 0.754 ±0.004 0.718 ±0.002
+> Change (%) −17 .4−11 .0−17 .6−18 .0−10 .9−21 .3−19 .0
+> w/o causal s-attn 0.601 ±0.008 0.736 ±0.022 0.964 ±0.002 0.872 ±0.002 0.844 ±0.008 0.942 ±0.003 0.874 ±0.001
+> Change (%) −20 .8−21 .3−1.5−1.1−9.7−1.7−1.5
+> Autoregressive decoder 0.695 ±0.006 0.877 ±0.005 0.899 ±0.005 0.820 ±0.015 0.896 ±0.002 0.887 ±0.002 0.832 ±0.015
+> Change (%) −8.6−6.2−8.2−7.0−4.1−7.4−6.2
+
+future mobility and interactions, since agents may follow different movement and dwell patterns at different times of day and days of the week. Removing causal self-attention degrades performance. This result supports the use of causal self-attention in the denoising decoder. Mobility events are temporally ordered. Without the causal self- attention mask, each future slot can attend freely to all other future slots during denoising, including later slots that are themselves corrupted or uncertain. This weakens the temporal ordering constraint and can lead to less consistent future event sequences, which in turn affects the derived interaction predictions and their ordering. To isolate the contribution of event-level diffusion, we replace the masked diffusion decoder with an autoregressive (AR) decoder within the same architecture. The AR variant shares the history encoder, event and temporal embeddings, causal self-attention, prediction heads and loss weights with InteractDiff, and uses identical optimization settings. The key difference lies in how future events are modeled and generated. During training, the AR variant predicts each future event conditioned on preceding ground-truth events through teacher forcing. During inference, it generates future events greedily from left to right, feeding each predicted event back into the model to predict the next event. As shown in Table 8, replacing diffusion with AR decoding degrades trajectory forecasting, interaction prediction, and interaction ordering, demonstrating the importance of the diffusion design. We hypothesize that this performance gap partly arises from differences in how the two decoders handle prediction errors. The AR decoder is trained with ground-truth prefixes but relies on its own predictions during inference. An incorrect destination cell may affect subsequent location predictions, while an error in dwell duration can shift the timing of later events, potentially affecting the interactions derived from them and their temporal order. In contrast, masked diffusion is trained to reconstruct events from partially masked sequences under varying masking ratios. During inference, it iteratively reveals future event slots based on prediction confidence rather than following a fixed left-to-right order, potentially reducing its dependence on early error predictions. 
+
+Sensitivity Analysis (Q3). We conduct sensitivity analyses on post-processing temporal overlap threshold, model-related prediction horizon and lookback window, and preprocessing spatial granularity. 
+
+Temporal Overlap Threshold 𝛿 . We examine the sensitivity of InteractDiff to the minimum temporal-overlap threshold 𝛿 used to define an interaction. A larger threshold requires agents to satisfy the corresponding spatial interaction condition for a longer duration. Figure 5 shows the results for strong and weak interactions. As 𝛿 increases, interaction F1 initially improves, then stabilizes and slightly declines at larger thresholds. In contrast, Kendall’s 𝜏 
+
+generally decreases, while Spearman’s 𝜌 declines until the one-hour threshold before partially recovering at two 
+
+> Manuscript submitted to ACM
+
+Deterministic and Probabilistic Spatio-Temporal Interaction Order Prediction from Human Mobility 25 5m (1) 15m (3) 30m (6) 1h (12) 2h (24) 0.935 0.940 0.945 0.950    
+
+> F1 score
+> 5m (1) 15m (3) 30m (6) 1h (12) 2h (24)
+> Overlap threshold δ(time steps)
+> 0.92 0.94 0.96 0.98
+> Kendall  τ
+> 5m (1) 15m (3) 30m (6) 1h (12) 2h (24) 0.82 0.84 0.86 0.88
+> Spearman  ρ
+> Strong Weak
+> Fig. 5. Sensitivity analysis of Strong and Weak configurations with respect to the temporal-overlap threshold.
+
+hours. These results suggest that excluding short-duration interactions can improve interaction detection, but does not necessarily benefit temporal ordering. In particular, longer overlap requirements change the set of evaluated interactions, potentially excluding brief contacts while retaining interactions whose relative ordering remains challenging to predict. 
+
+Prediction Horizon 𝐻 and Lookback Window 𝐿 . We further examine the sensitivity of InteractDiff to the prediction horizon 𝐻 and lookback window 𝐿 , as shown in Figure 6. We vary 𝐻 ∈ { 24 , 36 , 72 } time steps, corresponding to 2, 3, and 6 hours, respectively. As the prediction horizon increases, trajectory accuracy decreases substantially, reflecting the increasing difficulty of predicting longer future sequences. Interaction F1 also declines, but to a lesser extent, while Kendall’s 𝜏 remains nearly unchanged for both strong and weak interactions. These results suggest that although longer horizons make exact trajectory and interaction prediction more challenging, InteractDiff largely preserves the relative ordering of correctly matched interactions. In contrast, varying the lookback window 
+
+𝐿 ∈ { 16 , 32 , 64 } historical events has only a minor effect on performance across all metrics. This suggests that the model captures most of the useful historical information from relatively short event sequences, with limited additional benefits from longer lookback windows. We observe a similar pattern for EdgeBank, where longer historical memory is not necessarily beneficial and may introduce outdated interaction signals. 
+
+Spatial Granularity — Depth 𝐷 and Capacity 𝛽 . We evaluate the sensitivity of InteractDiff to spatial granularity by varying the maximum quadtree depth 𝐷 and leaf capacity 𝛽 . In addition to the default configuration (𝐷 = 14 , 𝛽 = 4), we consider a coarser partition (𝐷 = 13 , 𝛽 = 4) and a finer partition (𝐷 = 14 , 𝛽 = 2). For each configuration, we regenerate the cell trajectories and interaction labels and retrain the model from scratch under the same experimental settings. Table 9 shows that trajectory accuracy and remaining-dwell MAE remain relatively stable across spatial configurations. The coarser setting slightly reduces interaction F1, with mixed effects on ordering correlations. In contrast, the finer partition reduces strong interaction F1 from 0.935 to 0.879, while largely preserving weak interaction F1. However, it improves ordering correlations for both interaction types, particularly for strong interactions, whose Kendall’s 𝜏 
+
+increases from 0.979 to 0.994 and Spearman’s 𝜌 from 0.882 to 0.925. These results suggest that finer spatial partitions can improve the ordering of correctly matched interactions, but may make interaction recovery more challenging. 
+
+Generalization to Held-Out Agents (Q4). Generalizing to held-out agents is particularly challenging because individuals exhibit distinct mobility patterns, including their home and workplace locations, daily routines, and travel preferences, 
+
+> Manuscript submitted to ACM
+
+26 Li et al. 24 36 72 
+
+(a) Impact of prediction horizon H  
+
+> 0.5 0.6 0.7 0.8 0.9 1.0
+> Metric value
+> 16 32 64
+
+(b) Impact of lookback window L
+
+> 0.5 0.6 0.7 0.8 0.9 1.0
+> Metric value
+
+Traj. Acc. Strong F1 Strong τ Weak F1 Weak τ
+
+Fig. 6. Sensitivity analysis on (a) impact of the prediction horizon 𝐻 ; (b) impact of the lookback window 𝐿 .Table 9. Sensitivity analysis of spatial granularity on the ATL Metro dataset.                                                                                                       
+
+> Quadtree Config. Trajectory Pred. Strong Interactions Weak Interactions Params #Cells Finest W TrajAcc RemMAE #Edges F1 𝝉 𝝆 #Edges F1 𝝉 𝝆
+> 𝐷 =14, 𝛽 =4 18,485 1.62 m 0.760 ±0.002 1.690 ±0.023 4.18M 0.935 ±0.002 0.979 ±0.001 0.882 ±0.005 7.77M 0.934 ±0.000 0.958 ±0.001 0.887 ±0.005
+> 𝐷 =13, 𝛽 =4 14,552 3.25 m 0.757 ±0.007 1.692 ±0.011 4.33M 0.913 ±0.002 0.978 ±0.000 0.889 ±0.007 8.17M 0.905 ±0.003 0.955 ±0.000 0.893 ±0.004
+> 𝐷 =14, 𝛽 =2 26,334 1.62 m 0.760 ±0.003 1.670 ±0.015 1.08M 0.879 ±0.003 0.994 ±0.000 0.925 ±0.004 4.49M 0.933 ±0.002 0.971 ±0.001 0.895 ±0.006
+
+none of which are observed for these agents during training. The model must therefore infer their future mobility from limited lookback-window histories without relying on previously learned agent-specific patterns. We evaluate InteractDiff on heldout agents using one synthetic SFCO dataset and one real-world Rome dataset. Table 10 shows that our method performs best on most metrics. Specifically, InteractDiff achieves the highest trajectory accuracy and strong interaction F1 on both datasets, improving over the strongest baselines by 4.4% and 10.3% on SFCO, and 1.2% and 1.3% on Rome, respectively. It also achieves the highest ordering correlations for strong interactions on both datasets, suggesting that the learned spatio-temporal patterns can transfer to previously unseen agents. However, the improvements are less consistent for remaining-dwell prediction and weak interactions. Overall, these results demonstrate the potential of InteractDiff to generalize beyond the agents observed during training. 
+
+5.4 Evaluation of InteractDiff++: Probabilistic ST-IOP 
+
+This subsection introduces the evaluation metrics used in InteractDiff++, followed by experimental results and discussion on the reachability constraint, multi-path mobility and interaction coverage, and probabilistic interaction occurrence and order. 
+
+5.4.1 Evaluation Metrics. Multi-Path Coverage Metrics. InteractDiff++ retains multiple alternative future paths for each agent. We first evaluate whether these paths contain the ground-truth future. For each evaluated agent-anchor instance (𝑢, 𝑡 ) ∈ S , let { ˆ𝑋 𝑡 +1: 𝑡 +𝐻 𝑢,𝜉 }Ξ𝑢,𝑡  
+
+> 𝜉 =1
+
+denote the dense trajectories reconstructed from the retained paths, where 
+
+> Manuscript submitted to ACM
+
+Deterministic and Probabilistic Spatio-Temporal Interaction Order Prediction from Human Mobility 27 
+
+Table 10. Generalization to held-out agents on the simulated SFCO and real-world Rome datasets. Held-out agents are excluded from training and evaluated on the test period only. Best and second-best results are shown in bold and underlined, respectively. Improve (%) is the relative gain of InteractDiff over the best baseline (relative error reduction for RemMAE). Markov is deterministic and yields identical results across runs. N/A indicates undefined ordering correlations due to insufficient matched interactions.        
+
+> Data Model Trajectory Strong Interactions Weak Interactions TrajAcc RemMAE F1
+
+𝝉 𝝆 F1 𝝉 𝝆  
+
+> Markov
+
+0.407 ± 0.000 19 .624 ± 0.000 0.230 ± 0.000 0.272 ± 0.000 0.448 ± 0.000 0.530 ± 0.000 0.223 ± 0.000 0.484 ± 0.000  
+
+> LSTM
+
+0.477 ± 0.007 5.778 ± 0.198 0.106 ± 0.007 0.257 ± 0.018 0.454 ± 0.030 0.689 ± 0.014 0.353 ± 0.054 0.463 ± 0.050  
+
+> GRU
+
+0.461 ± 0.016 6.084 ± 0.209 0.111 ± 0.014 0.264 ± 0.019 0.414 ± 0.050 0.671 ± 0.002 0.313 ± 0.041 0.426 ± 0.065  
+
+> AttnLSTM
+
+0.482 ± 0.004 5.694 ± 0.139 0.119 ± 0.005 0.270 ± 0.043 0.406 ± 0.045 0.695 ± 0.004 0.347 ± 0.010 0.456 ± 0.034  
+
+> Flashback++
+
+0.454 ± 0.014 6.032 ± 0.392 0.111 ± 0.015 0.287 ± 0.022 0.404 ± 0.046 0.671 ± 0.023 0.339 ± 0.027 0.426 ± 0.032  
+
+> THP
+
+0.014 ± 0.001 18 .691 ± 0.398 0.046 ± 0.010 0.075 ± 0.009 0.148 ± 0.071 0.134 ± 0.021 0.042 ± 0.029 0.096 ± 0.020  
+
+> DSTPP
+
+0.324 ± 0.068 7.932 ± 0.203 0.498 ± 0.030 0.151 ± 0.005 0.198 ± 0.041 0.560 ± 0.023 0.159 ± 0.041 0.232 ± 0.031  
+
+> DiffTraj
+
+0.093 ± 0.010 20 .387 ± 0.480 0.107 ± 0.012 0.247 ± 0.056 0.264 ± 0.024 0.125 ± 0.029 0.102 ± 0.085 0.134 ± 0.070  
+
+> GenMove
+
+0.153 ± 0.054 15 .310 ± 2.002 0.414 ± 0.070 0.303 ± 0.013 0.311 ± 0.065 0.642 ± 0.050 0.278 ± 0.008 0.311 ± 0.034  
+
+> InteractDiff
+
+0.503 ± 0.012 7.124 ± 0.517 0.550 ± 0.014 0.325 ± 0.074 0.476 ± 0.048 0.678 ± 0.010 0.371 ± 0.049 0.488 ± 0.035  
+
+> SFCO Improve (%)
+
+4.4 −25.1 10 .3 7.2 4.8 −2.4 5.2 1.0 
+
+> Markov
+
+0.240 ± 0.000 1.008 ± 0.000 0.425 ± 0.000 0.613 ± 0.000 0.581 ± 0.000 0.072 ± 0.000 0.725 ± 0.000 0.690 ± 0.000  
+
+> LSTM
+
+0.285 ± 0.002 0.776 ± 0.003 0.488 ± 0.008 0.454 ± 0.012 0.435 ± 0.020 0.127 ± 0.010 0.329 ± 0.113 0.410 ± 0.090  
+
+> GRU
+
+0.286 ± 0.001 0.778 ± 0.004 0.488 ± 0.008 0.481 ± 0.031 0.463 ± 0.004 0.127 ± 0.001 0.304 ± 0.055 0.393 ± 0.055  
+
+> AttnLSTM
+
+0.288 ± 0.002 0.782 ± 0.004 0.489 ± 0.007 0.466 ± 0.005 0.471 ± 0.015 0.134 ± 0.007 0.372 ± 0.055 0.410 ± 0.058  
+
+> Flashback++
+
+0.286 ± 0.002 0.778 ± 0.003 0.482 ± 0.001 0.483 ± 0.023 0.458 ± 0.017 0.125 ± 0.007 0.368 ± 0.170 0.438 ± 0.124  
+
+> THP
+
+0.060 ± 0.010 1.065 ± 0.017 0.444 ± 0.002 0.510 ± 0.007 0.482 ± 0.033 0.119 ± 0.005 0.614 ± 0.026 0.612 ± 0.022  
+
+> DSTPP
+
+0.201 ± 0.010 1.489 ± 0.026 0.428 ± 0.029 0.451 ± 0.089 0.325 ± 0.029 0.093 ± 0.002 0.261 ± 0.105 0.400 ± 0.080  
+
+> DiffTraj
+
+0.000 ± 0.000 1.937 ± 0.002 0.001 ± 0.001 N/A N/A 0.000 ± 0.001 N/A N/A GenMove 0.018 ± 0.002 1.670 ± 0.008 0.184 ± 0.020 0.109 ± 0.116 0.025 ± 0.235 0.008 ± 0.002 N/A N/A  
+
+> InteractDiff
+
+0.291 ± 0.001 0.808 ± 0.006 0.496 ± 0.010 0.649 ± 0.032 0.618 ± 0.008 0.143 ± 0.002 0.601 ± 0.028 0.700 ± 0.049  
+
+> Rome Improve (%)
+
+1.2 −4.1 1.3 6.0 6.4 7.0 −17.1 1.5
+
+Ξ𝑢,𝑡 ≤ Ξ. Best-of-Ξ trajectory accuracy ( TrajAcc@ Ξ[↑] ) is defined as TrajAcc@Ξ = 1
+
+|S| ∑︁ (𝑢,𝑡 ) ∈ S 
+
+I
+
+h
+
+∃ 𝜉 ∈ { 1, . . . , Ξ𝑢,𝑡 } : ˆ 𝑋 𝑡 +1: 𝑡 +𝐻 𝑢,𝜉 = 𝑋 𝑡 +1: 𝑡 +𝐻 𝑢 
+
+i
+
+.
+
+An instance is covered when at least one retained path matches the ground-truth cell sequence at all 𝐻 steps. This metric measures whether the correct future is among the candidates, rather than whether it is the highest-ranked prediction. 
+
+Interaction Coverage. Interaction metrics are evaluated over mobility scenarios, where each scenario represents a joint future constructed by selecting one retained path per agent. We first examine whether the scenarios recover ground-truth interactions at individual future time steps. Each interaction observation is identified by its agent pair, time step and spatial cell. For forecasting window 𝑤 , let I𝑤 denote the ground-truth interaction set and I (𝑚 )
+
+𝑤 the corresponding set generated by scenario 𝑚 . Interaction coverage ( IntCov@R [↑] ) is defined as IntCov@R =
+
+Í𝑤 ∈ W I𝑤 ∩
+
+Ð𝑅 𝑚 =1 I (𝑚 )
+
+𝑤 
+
+Í𝑤 ∈ W |I 𝑤 | ,
+
+where W denotes the evaluated forecasting windows. This metric measures the fraction of ground-truth interaction observations recovered at the correct time steps by at least one scenario. Strong and weak interactions are evaluated separately. 
+
+Manuscript submitted to ACM 28 Li et al. 
+
+Interaction-Order Coverage. For interaction ordering, we consider distinct continuous interactions rather than individual time-step observations. Consecutive time steps involving the same agent pair and quadtree cells are treated as one continuous interaction episode, whose start time determines its temporal order. Predicted and ground-truth continuous interactions are matched using the same one-to-one temporal-overlap procedure defined for deterministic interaction ordering. OrderCov@R measures whether each ground-truth interaction pair is jointly matched in at least one scenario, regardless of whether its predicted relative order is correct. Let M (𝑚 ) 
+
+> 𝑤
+
+denote the set of ground-truth interactions matched in scenario 𝑚 , and let O𝑤 contain all distinct pairs of ground-truth interactions of the same type in window 𝑤 Interaction-order coverage ( OrderCov@R [↑] ) is defined as OrderCov@R =
+
+Í𝑤 ∈ W 
+
+Í(𝐼 𝑖 ,𝐼 𝑗 ) ∈ O 𝑤 I
+
+h
+
+∃ 𝑚 : 𝐼 𝑖 , 𝐼 𝑗 ∈ M (𝑚 )
+
+> 𝑤
+
+iÍ𝑤 ∈ W |O 𝑤 | .
+
+This metric measures the fraction of ground-truth interaction pairs for which both interactions are matched in at least one scenario, allowing their relative order to be estimated. It does not assess ordering correctness. 
+
+Probabilistic Prediction Quality. We evaluate interaction-occurrence and ordering probabilities using the Brier score (Brier [↓] ). Coverage measures whether the constructed scenarios capture the ground-truth interactions or ordering pairs, whereas the Brier score measures the accuracy of their predicted probabilities. For each interaction observation, its occurrence probability is estimated as the fraction of scenarios containing that observation. The evaluated occurrence candidates comprise the union of ground-truth and scenario-generated observations within each forecasting window. For ordering, we evaluate ground-truth interaction pairs that are jointly matched in at least one sampled scenario. Each pair is assigned a fixed orientation, independent of its chronological order. The estimated ordering probability is the fraction of supporting scenarios in which the corresponding predictions appear in that orientation, and the ground-truth label indicates whether the same order holds in reality. For each evaluated candidate 𝑖 , let ˆ 𝑝 𝑖 denote its predicted probability and 𝑦 𝑖 ∈ { 0, 1} its ground-truth label. The Brier score is defined as Brier = 1
+
+𝑁 
+
+> 𝑁
+
+∑︁ 
+
+> 𝑖 =1
+
+( ˆ𝑝 𝑖 − 𝑦 𝑖 )2,
+
+where 𝑁 is the number of evaluated candidates. Lower scores indicate better probabilistic predictions. We report Brier int 
+
+and Brier ord separately for interaction occurrence and ordering. 
+
+5.4.2 Experimental Results and Discussion (Q5). InteractDiff++ reuses the trained InteractDiff checkpoints without retraining. We report the original unconstrained greedy forecast InteractDiff as the single-path reference and evaluate the new inference procedure. In the experiments, we use the path budget Ξ = 10, and 𝑅 = 100 joint mobility scenarios are sampled. 
+
+Reachability Constraint. For each dataset, we set the movement threshold to the empirical 𝛼 -quantile of Euclidean displacements between consecutive five-minute observations with a cell change, estimated using only seen agents on training days. A destination cell is considered reachable if its minimum geometric distance from the preceding cell does not exceed this threshold. During decoding, logits are computed and normalized over reachable cells and the end-of-sequence token. Figure 7(a) illustrates the trade-off between spatial vocabulary reduction and ground-truth transition reachability. Stricter constraints reduce the candidate vocabulary but exclude more observed transitions. Figure 7(b) further shows that TrajAcc@10 increases as 𝛼 approaches 1.0, indicating that stricter constraints can exclude correct future paths. At 𝛼 = 0.95, the reachable vocabulary is reduced by 51.9%, 84.1%, and 64.4% in ATL Metro, 
+
+> Manuscript submitted to ACM
+
+Deterministic and Probabilistic Spatio-Temporal Interaction Order Prediction from Human Mobility 29 0 20 40 60 80 100              
+
+> Mean vocabulary reduction (%)
+> 90 92 94 96 98 100
+> Reachable GT cell changes (%)  (a) Reachability trade-o ff
+> 0.90 0.92 0.94 0.96 0.98 1.00
+> Reachability threshold α(1.00 = unconstrained)
+> 68 70 72 74 76 78 80 82 84 86
+> Trajectory accuracy (%)
+> α= 0.95
+> (b) Best-of-Ξ trajectory accuracy
+> ATL Metro SFCO Beijing Selected α= 0.95
+
+Fig. 7. Empirical analysis of the reachability threshold 𝛼 on three synthetic datasets. (a) Trade-off between spatial vocabulary reduction and the proportion of ground-truth cell-changing transitions that remain reachable. (b) Best-of-Ξ trajectory accuracy (TrajAcc@10) under different 𝛼 values. 𝛼 = 1.0 corresponds to unconstrained decoding, and circles and the vertical dashed line indicate the selected 𝛼 = 0.95 .
+
+SFCO, and Beijing, respectively, while retaining 94.1–95.8% of observed cell-changing transitions. Compared with unconstrained decoding, TrajAcc@10 decreases by approximately 6.4–6.8%. We therefore select 𝛼 = 0.95 as a practical trade-off between reducing the candidate search space, preserving most observed mobility transitions, and limiting the loss in trajectory coverage. 
+
+Multi-Path Mobility and Interaction Coverage. Table 11 reports multi-path trajectory and interaction coverage on the three synthetic datasets. TrajAcc@10 is 0.3–0.7% lower than the greedy InteractDiff forecast. This decrease stems from the reachability constraint: at 𝛼 = 0.95, 4.2–5.9% of observed cell transitions fall outside the reachable set, so some correct paths cannot be retained. Without the constraint, TrajAcc@10 increases by 6.4–6.8% and exceeds the greedy forecast (Figure 7b). The constraint therefore trades a small loss in trajectory coverage for a 51.9–84.1% smaller candidate vocabulary. This indicates that reachability-constrained multi-path decoding is able to retain comparable trajectory coverage while providing alternative future paths. 
+
+Table 11. Multi-path trajectory and interaction coverage of InteractDiff++ on three synthetic datasets. TrajAcc@10 measures exact trajectory coverage over at most 10 retained paths per agent, with the original greedy InteractDiff forecast as a reference. IntCov@100 measures ground-truth interaction coverage at individual time steps, while OrderCov@100 measures the proportion of ground-truth interaction pairs jointly matched in at least one of 100 sampled scenarios. 
+
+Dataset TrajAcc IntCov OrderCov InteractDiff @10 Strong Weak Strong Weak 
+
+ATL Metro 0.760 ± 0.002 0.757 ± 0.001 0.919 ± 0.000 0.921 ± 0.001 0.675 ± 0.001 0.686 ± 0.001 SFCO 0.714 ± 0.001 0.709 ± 0.001 0.868 ± 0.001 0.886 ± 0.000 0.517 ± 0.001 0.623 ± 0.001 Beijing 0.757 ± 0.002 0.750 ± 0.002 0.919 ± 0.001 0.916 ± 0.000 0.641 ± 0.001 0.686 ± 0.001 
+
+> Manuscript submitted to ACM
+
+30 Li et al.     
+
+> Table 12. Brier scores for interaction occurrence and ordering on three synthetic datasets. Brier int evaluates time-step interaction occurrence probabilities, while Brier ord evaluates conditional ordering probabilities for ground-truth interaction pairs jointly matched in at least one sampled scenario.
+
+Dataset Brier int Brier ord 
+
+Strong Weak Strong Weak 
+
+ATL Metro 0.0421 ± 0.0007 0.1062 ± 0.0027 0.0212 ± 0.0012 0.0367 ± 0.0016 SFCO 0.0490 ± 0.0063 0.1269 ± 0.0008 0.0178 ± 0.0012 0.0240 ± 0.0011 Beijing 0.0467 ± 0.0024 0.0972 ± 0.0005 0.0205 ± 0.0002 0.0289 ± 0.0004 For interaction prediction, IntCov@100 reaches 86.8–92.1% across datasets and interaction types, indicating that sampled scenarios recover a substantial proportion of ground-truth interaction observations. In contrast, OrderCov@100 is substantially lower, ranging from 51.7% to 68.6%. Because each scenario samples the agents’ paths independently, recovering two interactions within the same scenario requires correct paths for up to four agents at once, which is considerably harder than recovering either interaction alone. These findings highlight the potential of multi-path inference for representing alternative interaction outcomes, while revealing the remaining challenge of recovering jointly occurring interactions needed for ordering prediction. 
+
+Probabilistic Interaction Occurrence and Order. Table 12 reports Brier scores for interaction occurrence and ordering. Occurrence Brier scores (Brier int ) range from 0.0421 to 0.0490 for strong interactions and from 0.0972 to 0.1269 for weak interactions. Because Brier scores depend on the proportion of positive candidates, the higher values for weak interactions partly reflect their different candidate sets. Ordering Brier scores (Brier ord ) range from 0.0178 to 0.0367, far below the 0.25 of an uninformative predictor, indicating that when two interactions are recovered together, InteractDiff++ assigns reliable probabilities to their relative order. However, these scores are computed only on ground-truth pairs jointly recovered in at least one scenario and should therefore be read together with OrderCov@100: 31.4–48.4% of ground-truth interaction pairs receive no ordering probability. 
+
+6 Related Work 
+
+Our work is related to four main research areas: mobility prediction , temporal link prediction , temporal point processes ,and diffusion models . We review representative work in each area and discuss its connection to the ST-IOP problem and our proposed approach. 
+
+6.1 Human Mobility and Trajectory Prediction 
+
+Human mobility prediction has long focused on capturing individual movement patterns, including spatial preferences, regularity, and periodicity. Early approaches employ statistical models such as Markov chains [8], while learning-based methods use recurrent neural networks to model sequential mobility dependencies [7, 16, 20]. More recent studies incorporate Transformer architectures [24, 41], large language models for urban spatio-temporal forecasting [13], and general-purpose mobility representations [19] to improve predictive performance and generalization. These methods are closely related to our work because future interactions depend on future mobility patterns of agents. However, many of them formulate mobility prediction as next-location prediction and are evaluated on very sparse POIs check-in datasets, and predict long periodical patterns of individuals (for example, weekly). In contrast, our approach is not 
+
+> Manuscript submitted to ACM
+
+Deterministic and Probabilistic Spatio-Temporal Interaction Order Prediction from Human Mobility 31 limited to POIs and predict the next 𝐻 time steps short-term mobility pattern. Furthermore, on top of trajectory forecasting, we evaluate whether predicted trajectories recover future interactions among multiple agents, and whether the temporal order of those interactions is preserved. Our task treats trajectory prediction as an intermediate step toward ordered spatio-temporal interaction forecasting. Furthermore, we consider multiple plausible mobility futures to assess uncertainty in the resulting interactions and their ordering. Probabilistic trajectory forecasting further addresses the inherent uncertainty of future mobility by modeling multiple plausible trajectories. For example, Trajectron++ [31] employs probabilistic multi-agent trajectory forecasting, while MotionDiffuser [12] uses diffusion models to capture joint distributions of future agent movements. These approaches, primarily developed for computer vision applications, demonstrate the importance of modeling uncertainty and dependencies among agents. In contrast, our probabilistic extension focuses on the interactions induced by alternative mobility futures, estimating interaction-occurrence and conditional ordering probabilities through multi-path forecasting and scenario sampling. 
+
+6.2 Temporal Link Prediction 
+
+Temporal link prediction aims to predict future or missing edges in evolving graphs. In mobility settings, agents can be represented as nodes, while their interactions form time-dependent edges. Neural temporal graph models learn dynamic time-dependent node representations from historical edges, including DyRep [33], TGAT [39], TGN [29], EvolveGCN [27], and DyGFormer [43]. Memory-based approaches such as EdgeBank [28] provide strong non-parametric alternatives by exploiting previously observed edges. Temporal link prediction is a natural baseline for our problem because future interactions can be represented as temporal edges between agents. However, standard temporal graph methods primarily estimate the occurrence of candidate edges, often under a negative-sampling evaluation protocol. They do not explicitly generate the future locations that give rise to the interaction. As a result, additional design choices are needed to adapt them to our setting, including how to construct future link candidates in inference time and how to recover an ordered interaction sequence. Our approach instead derives interactions from predicted trajectories, enforcing spatio-temporal consistency through the mobility representation. 
+
+6.3 Temporal Point Process and Event Sequence 
+
+Temporal point processes provide a probabilistic framework for modeling events in continuous time. Classical Hawkes processes capture self-exciting event dynamics [10], while neural temporal point processes employ recurrent networks, attention mechanisms, and Transformers to model event occurrences and inter-event times [22, 46, 50]. Recent studies further investigate expressive models for marked and spatio-temporal event sequences [26, 44, 45]. These approaches are relevant because mobility transitions and interactions can both be represented as temporal events. However, ST-IOP additionally requires predicting spatially grounded mobility sequences and identifying interactions that emerge from the temporal overlap of multiple agents’ trajectories. Directly applying temporal point processes to our setting is nontrivial. Therefore, while our primary focus is discussing these methods conceptually, to examine the applicability of event-sequence modeling to this setting, we adapt the Transformer Hawkes Process (THP) [50] and the spatio-temporal diffusion point process (DSTPP) of Yuan et al. [45] as trajectory forecasting baselines. 
+
+> Manuscript submitted to ACM
+
+32 Li et al. 
+
+6.4 Diffusion Models 
+
+Diffusion models have emerged as a powerful framework in a number of domains. In computer vision trajectory-related tasks, denoising objectives are used to generate pedestrian and vehicle trajectories with environmental or interaction-aware conditioning [9, 12]. In spatio-temporal analysis, they are used to forecast aggregated signals such as traffic states and graph-structured time series [30, 37, 47]. These methods target continuous or aggregated data, which are not directly applicable to our setting. Several studies have explored diffusion models for individual-level trajectory data, where trajectories are represented as sequences of timestamped locations. These methods address related but different tasks, including trajectory generation [5, 36, 48], trajectory imputation [15, 32] and general-purpose mobility simulation [5]. More recently, GenMove [18] introduced a general mobility modeling framework that supports multiple tasks, including trajectory generation, recovery, and prediction. We adapt DiffTraj [48] and GenMove [18] as trajectory-specific diffusion baselines in our experiments. 
+
+7 Ethical Implications 
+
+Privacy and Data Protection. Using trajectory data raises concerns about individual privacy and the potential for re-identification of individuals. To protect the privacy of individuals, all datasets used in the experimental evaluation have been anonymized and aggregated. The original datasets are publicly available and are free of use (for research intent purposes), as outlined by their respective curators, and were deemed to be collected with proper informed consent and ethical approvals. Moreover, they have undergone the necessary preprocessing to meet specific research requirements. We also followed all terms and conditions of use as specified by the dataset providers, including properly attributing their work. 
+
+Other Ethical Considerations. Deep generative models pose challenges, such as the generation of plausible but incorrect data in certain scenarios. In designing and developing our model, we have made a conscientious effort to proactively address potential ethical considerations. We have been diligent in adopting responsible practices to the best of our knowledge and capacity. By doing so, we aim to ensure that deploying deep generative models for trajectory prediction aligns with societal values and prioritizes the well-being of individuals and communities. 
+
+Fairness and Biases in Trajectory Datasets. We recognize that existing trajectory datasets often contain inherent biases and may not comprehensively represent all demographic or geographic segments, and such biases can potentially lead to unequal performance across different groups. While addressing these issues is critical for developing equitable and reliable trajectory prediction systems, a detailed investigation into dataset biases is beyond the scope of this paper. We encourage future research to perform comprehensive bias assessments on publicly available trajectory datasets. 
+
+8 Conclusion 
+
+In this paper, we studied the Spatio-Temporal Interaction Order Prediction (ST-IOP) problem, which aims to forecast future interactions among moving agents, including their participants, locations, timing, duration, and temporal order. We proposed InteractDiff, an event-level discrete diffusion framework that predicts future mobility through location transitions and dwell durations, from which interactions and their temporal order are derived through explicit spatio-temporal overlap. To account for multiple plausible mobility futures, we further introduced InteractDiff++, a probabilistic inference extension that combines reachability-constrained multi-path decoding with joint mobility scenario sampling to estimate interaction-occurrence and conditional ordering probabilities without retraining the underlying model. Experiments on three simulated and two real-world datasets demonstrated the effectiveness of 
+
+> Manuscript submitted to ACM
+
+Deterministic and Probabilistic Spatio-Temporal Interaction Order Prediction from Human Mobility 33 InteractDiff in trajectory forecasting, interaction prediction, and interaction ordering. Additional experiments examined the contributions of key model components, its sensitivity to temporal and spatial configurations, and its generalization to held-out agents. InteractDiff++ further demonstrated the ability to represent alternative mobility futures and recover future interactions across sampled scenarios, while highlighting the challenge of jointly recovering interaction pairs required for conditional ordering estimation. 
+
+Future work . In future work, an important direction is to model dependencies between agents’ future mobility choices. InteractDiff++ currently samples each agent’s path independently. Capturing such dependencies could improve the joint recovery of interactions and increase interaction-order coverage. 
+
+Note on Responsible Deployment . It is important to note that interaction forecasting relies on sensitive mobility patterns; therefore, practical deployments should incorporate privacy protection, data aggregation, and appropriate governance safeguards. 
+
+GenAI Usage Disclosure 
+
+Generative AI tools, including OpenAI’s GPT-6 [25] and Anthropic’s Claude Opus 5.5 [2], were used to support brainstorming, language refinement, code organization, figure assistance and advanced proofreading of this manuscript. The final paper reflects the authors’ original ideas, analysis, and intellectual contributions, and is not predominantly the product of the tools’ generative capabilities. The authors take full responsibility for the accuracy, integrity, and originality of all material presented, and confirm compliance with the ACM Policy on Authorship. 
+
+> Manuscript submitted to ACM
+
+34 Li et al. 
+
+References 
+
+[1] Hossein Amiri et al. 2024. The Patterns of Life Human Mobility Simulation. In Proceedings of the 32nd ACM SIGSPATIAL International Conference on Advances in Geographic Information Systems: Demos and Posters .[2] Anthropic. 2026. Introducing Claude Opus 5.5. https://www.anthropic.com/claude-opus-5-5. [3] Lorenzo Bracciale, Marco Bonola, Pierpaolo Loreti, Giuseppe Bianchi, Raul Amici, and Antonello Rabuffi. 2022. CRAWDAD roma/taxi. [4] Kyunghyun Cho, Bart Van Merriënboer, Çağlar Gulçehre, Dzmitry Bahdanau, Fethi Bougares, Holger Schwenk, and Yoshua Bengio. 2014. Learning phrase representations using RNN encoder–decoder for statistical machine translation. In Proceedings of the 2014 conference on empirical methods in natural language processing (EMNLP) . 1724–1734. [5] Chen Chu, Hengcai Zhang, and Feng Lu. 2023. Trajgdm: A new trajectory foundation model for simulating human mobility. In Proceedings of the 31st ACM International Conference on Advances in Geographic Information Systems . 1–2. [6] Bangchao Deng, Dingqi Yang, Bingqing Qu, Benjamin Fankhauser, and Philippe Cudre-Mauroux. 2023. Robust location prediction over sparse spatiotemporal trajectory data: Flashback to the right moment! ACM Transactions on Intelligent Systems and Technology 14, 5 (2023), 1–24. [7] Jie Feng, Yuwei Li, Chao Zhang, Funian Sun, Fuwei Meng, Ang Guo, Depeng Jin, and Yong Li. 2018. DeepMove: Predicting Human Mobility with Attentional Recurrent Networks. In Proceedings of the 2018 World Wide Web Conference . 1459–1468. [8] Sébastien Gambs, Marc-Olivier Killijian, and Miguel Núñez del Prado Cortez. 2012. Next place prediction using mobility markov chains. In Proceedings of the first workshop on measurement, privacy, and mobility . 1–6. [9] Tianpei Gu, Guangyi Chen, Junlong Li, Chunze Lin, Yongming Rao, Jie Zhou, and Jiwen Lu. 2022. Stochastic trajectory prediction via motion indeterminacy diffusion. In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition . 17113–17122. [10] Alan G. Hawkes. 1971. Spectra of Some Self-Exciting and Mutually Exciting Point Processes. Biometrika 58, 1 (1971), 83–90. [11] Sepp Hochreiter and Jürgen Schmidhuber. 1997. Long short-term memory. Neural computation 9, 8 (1997), 1735–1780. [12] Chiyu Jiang, Andre Cornman, Cheolho Park, Benjamin Sapp, Yin Zhou, Dragomir Anguelov, et al. 2023. Motiondiffuser: Controllable multi-agent motion prediction using diffusion. In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition . 9644–9653. [13] Zhonghang Li, Lianghao Xia, Jiabin Tang, Yong Xu, Lei Shi, Long Xia, Dawei Yin, and Chao Huang. 2024. Urbangpt: Spatio-temporal large language models. In Proceedings of the 30th ACM SIGKDD conference on knowledge discovery and data mining . 5351–5362. [14] Defu Lian, Yongji Wu, Yong Ge, Xing Xie, and Enhong Chen. 2020. Geography-aware sequential location recommendation. In Proceedings of the 26th ACM SIGKDD international conference on knowledge discovery & data mining . 2009–2019. [15] Kaijun Liu, Sijie Ruan, Liang Zhang, Cheng Long, Shuliang Wang, and Liang Yu. 2025. Generative Human Trajectory Recovery via Embedding-Space Conditional Diffusion. In Proceedings of the 42nd International Conference on Machine Learning (Proceedings of Machine Learning Research, Vol. 267) ,Aarti Singh, Maryam Fazel, Daniel Hsu, Simon Lacoste-Julien, Felix Berkenkamp, Tegan Maharaj, Kiri Wagstaff, and Jerry Zhu (Eds.). PMLR, 39366–39380. https://proceedings.mlr.press/v267/liu25bg.html [16] Qiang Liu, Shu Wu, Liang Wang, and Tieniu Tan. 2016. Predicting the next location: A recurrent model with spatial and temporal contexts. In 
+
+Proceedings of the AAAI conference on artificial intelligence , Vol. 30. [17] Shuai Liu, Ning Cao, Yile Chen, Yue Jiang, George Rosario Jagadeesh, and Gao Cong. 2024. NextLocLLM: Location Semantics Modeling and Coordinate-Based Next Location Prediction with LLMs. arXiv preprint arXiv:2410.09129 (2024). [18] Qingyue Long, Can Rong, Huandong Wang, and Yong Li. 2026. One fits all: General mobility trajectory modeling via masked conditional diffusion. 
+
+IEEE Transactions on Knowledge and Data Engineering (2026). [19] Qingyue Long, Yuan Yuan, and Yong Li. 2025. A universal model for human mobility prediction. In Proceedings of the 31st ACM SIGKDD Conference on Knowledge Discovery and Data Mining V. 1 . 894–905. [20] Yingtao Luo, Qiang Liu, and Zhaocheng Liu. 2021. Stan: Spatio-temporal attention network for next location recommendation. In Proceedings of the web conference 2021 . 2177–2185. [21] Minh-Thang Luong, Hieu Pham, and Christopher D Manning. 2015. Effective approaches to attention-based neural machine translation. In 
+
+Proceedings of the 2015 conference on empirical methods in natural language processing . 1412–1421. [22] Hongyuan Mei and Jason Eisner. 2017. The Neural Hawkes Process: A Neurally Self-Modulating Multivariate Point Process. In Advances in Neural Information Processing Systems .[23] Luis Moreira-Matias, João Gama, Michel Ferreira, João Mendes-Moreira, and Luis Damas. 2015. ECML/PKDD 15: Taxi Trajectory Prediction Porto Dataset .[24] Amirhossein Nadiri, Jing Li, Ali Faraji, Ghadeer Abuoda, and Manos Papagelis. 2025. Trajlearn: trajectory prediction learning using deep generative models. ACM Transactions on Spatial Algorithms and Systems 11, 3 (2025), 1–33. [25] OpenAI. 2026. GPT-6 and Intelligent UI for everyone. https://chat.openai.com. [26] Aristeidis Panos. 2024. Decomposable transformer point processes. Advances in Neural Information Processing Systems 37 (2024), 88932–88955. [27] Aldo Pareja, Giacomo Domeniconi, Jie Chen, Tengfei Ma, Toyotaro Suzumura, Hiroki Kanezashi, Tim Kaler, Charles Leiserson, and Tao Schardl. 2020. EvolveGCN: Evolving Graph Convolutional Networks for Dynamic Graphs. In Proceedings of the AAAI Conference on Artificial Intelligence ,Vol. 34. 5363–5370. [28] Farimah Poursafaei, Shenyang Huang, Kellin Pelrine, and Reihaneh Rabbany. 2022. Towards better evaluation for dynamic link prediction. Advances in Neural Information Processing Systems 35 (2022), 32928–32941. Manuscript submitted to ACM Deterministic and Probabilistic Spatio-Temporal Interaction Order Prediction from Human Mobility 35 
+
+[29] Emanuele Rossi, Ben Chamberlain, Fabrizio Frasca, Davide Eynard, Federico Monti, and Michael Bronstein. 2020. Temporal graph networks for deep learning on dynamic graphs. arXiv preprint arXiv:2006.10637 (2020). [30] Salva Rühling Cachay, Bo Zhao, Hailey Joren, and Rose Yu. 2023. Dyffusion: A dynamics-informed diffusion model for spatiotemporal forecasting. 
+
+Advances in neural information processing systems 36 (2023), 45259–45287. [31] Tim Salzmann, Boris Ivanovic, Punarjay Chakravarty, and Marco Pavone. 2020. Trajectron++: Dynamically-feasible trajectory forecasting with heterogeneous data. In European conference on computer vision . Springer, 683–700. [32] Yusuke Tashiro, Jiaming Song, Yang Song, and Stefano Ermon. 2021. Csdi: Conditional score-based diffusion models for probabilistic time series imputation. Advances in neural information processing systems 34 (2021), 24804–24816. [33] Rakshit Trivedi, Mehrdad Farajtabar, Prasenjit Biswal, and Hongyuan Zha. 2019. DyRep: Learning Representations over Dynamic Graphs. In 
+
+International Conference on Learning Representations .[34] Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N. Gomez, Lukasz Kaiser, and Illia Polosukhin. 2017. Attention is all you need. arXiv preprint arXiv:1706.03762 (2017). [35] Zhe Wang, Sheng Zhou, Jiawei Chen, Zhen Zhang, Binbin Hu, Yan Feng, Chun Chen, and Can Wang. 2025. Dynamic graph transformer with correlated spatial-temporal positional encoding. In Proceedings of the Eighteenth ACM International Conference on Web Search and Data Mining .60–69. [36] Tonglong Wei, Youfang Lin, Shengnan Guo, Yan Lin, Yiheng Huang, Chenyang Xiang, Yuqing Bai, and Huaiyu Wan. 2024. Diff-rntraj: A structure-aware diffusion model for road network-constrained trajectory generation. IEEE Transactions on Knowledge and Data Engineering 36, 12 (2024), 7940–7953. [37] Haomin Wen, Youfang Lin, Yutong Xia, Huaiyu Wan, Qingsong Wen, Roger Zimmermann, and Yuxuan Liang. 2023. Diffstg: Probabilistic spatio-temporal graph forecasting with denoising diffusion models. In Proceedings of the 31st ACM international conference on advances in geographic information systems . 1–12. [38] Wenwen Xia, Yuchen Li, Jianwei Tian, and Shenghong Li. 2021. Forecasting interaction order on temporal graphs. In Proceedings of the 27th ACM SIGKDD conference on knowledge discovery & data mining . 1884–1893. [39] Da Xu, Chuanwei Ruan, Evren Korpeoglu, Sushant Kumar, and Kannan Achan. 2020. Inductive representation learning on temporal graphs. arXiv preprint arXiv:2002.07962 (2020). [40] Yuan Xu, Jiajie Xu, Jing Zhao, Kai Zheng, An Liu, Lei Zhao, and Xiaofang Zhou. 2022. Metaptp: An adaptive meta-optimized model for personalized spatial trajectory prediction. In Proceedings of the 28th ACM SIGKDD Conference on Knowledge Discovery and Data Mining . 2151–2159. [41] Hao Xue, Flora Salim, Yongli Ren, and Nuria Oliver. 2021. MobTCast: Leveraging auxiliary trajectory forecasting for human mobility prediction. 
+
+Advances in Neural Information Processing Systems 34 (2021), 30380–30391. [42] Bingqi Yan, Geng Zhao, Lexue Song, Yanwei Yu, and Junyu Dong. 2023. PreCLN: Pretrained-based contrastive learning network for vehicle trajectory prediction. World Wide Web 26, 4 (2023), 1853–1875. [43] Le Yu, Leilei Sun, Bowen Du, and Weifeng Lv. 2023. Towards better dynamic graph learning: New architecture and unified library. Advances in Neural Information Processing Systems 36 (2023), 67686–67700. [44] Shanshan Yu, Danhuai Guo, Yanjie Fu, and Wei Jin. 2025. EventFormer: a hierarchical neural point process framework for spatio-temporal clustering events prediction. Journal of Big Data 12, 1 (2025), 162. [45] Yuan Yuan, Jingtao Ding, Chenyang Shao, Depeng Jin, and Yong Li. 2023. Spatio-temporal diffusion point processes. In Proceedings of the 29th ACM SIGKDD conference on knowledge discovery and data mining . 3173–3184. [46] Qiang Zhang, Aldo Lipani, Omer Kirnap, and Emine Yilmaz. 2020. Self-attentive Hawkes process. In International conference on machine learning .PMLR, 11183–11193. [47] Yuhao Zheng, Lian Zhong, Senzhang Wang, Yu Yang, Weixi Gu, Junbo Zhang, and Jianxin Wang. 2023. Diffuflow: Robust fine-grained urban flow inference with denoising diffusion model. In Proceedings of the 32nd ACM International Conference on Information and Knowledge Management .3505–3513. [48] Yuanshao Zhu, Yongchao Ye, Shiyao Zhang, Xiangyu Zhao, and James Yu. 2023. Difftraj: Generating gps trajectory with diffusion probabilistic model. Advances in Neural Information Processing Systems 36 (2023), 65168–65188. [49] Tao Zou, Chengfeng Wu, Tianxi Liao, Junchen Ye, and Bowen Du. 2025. Global-Lens Transformers: Adaptive Token Mixing for Dynamic Link Prediction. arXiv preprint arXiv:2511.12442 (2025). [50] Simiao Zuo, Haoming Jiang, Zichong Li, Tuo Zhao, and Hongyuan Zha. 2020. Transformer hawkes process. In International conference on machine learning . PMLR, 11692–11702. 
+
+Received 30 November 2026 
+
+Manuscript submitted to ACM

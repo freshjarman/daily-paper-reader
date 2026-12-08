@@ -4,24 +4,24 @@
     <a class="dpr-home-notice-tutorial" href="#/tutorial/README">使用教程 <span aria-hidden="true">›</span></a>
   </div>
   <div class="dpr-home-notice-entry">
-    <time class="dpr-home-notice-date" datetime="2026-10-05">10.05</time>
+    <time class="dpr-home-notice-date" datetime="2026-12-01">12.01</time>
     <div>
-      <strong class="dpr-home-notice-entry-title">medRxiv 自动更新已恢复</strong>
-      <span class="dpr-home-notice-entry-summary">修复超长摘要导致的向量生成失败，维护任务现会限制单条 embedding 文本长度并分片写入。受影响范围已重新同步，公开读取、关键词检索与语义检索均已验证。</span>
+      <strong class="dpr-home-notice-entry-title">精读生成容错升级，拦截「假绿」空壳发布</strong>
+      <span class="dpr-home-notice-entry-summary">修复 Summary 模型配置异常导致任务报绿但精读全文 0 篇生成的故障：新增向 Step 4 可用密钥/模型的自动回退，未产出精读正文的论文将真实降级至速读区，并在全批精读生成失败时报错拦截，不再静默发布空壳精读。</span>
     </div>
   </div>
   <div class="dpr-home-notice-entry">
-    <time class="dpr-home-notice-date" datetime="2026-09-16">09.16</time>
+    <time class="dpr-home-notice-date" datetime="2026-11-30">11.30</time>
     <div>
-      <strong class="dpr-home-notice-entry-title">日报跨日重复推荐已修复</strong>
-      <span class="dpr-home-notice-entry-summary">历史推荐现按原始召回标签与 arXiv 论文标识去重，暂停词条不再参与评分；同一专题次日不会重复推荐相同论文。已有历史页面保留，不自动删除。</span>
+      <strong class="dpr-home-notice-entry-title">论文页 AI 对话优化：思考过程可折叠、回复不再被遮挡</strong>
+      <span class="dpr-home-notice-entry-summary">修复思考过程无法折叠的问题，点击按钮或标题栏即可展开/收起，正文开始输出时自动折叠思考块；动态适配底部输入框高度并修复自动跟随滚动，流式回答不再被底部对话框挡住。</span>
     </div>
   </div>
   <div class="dpr-home-notice-entry">
-    <time class="dpr-home-notice-date" datetime="2026-09-09">09.09</time>
+    <time class="dpr-home-notice-date" datetime="2026-11-27">11.27</time>
     <div>
-      <strong class="dpr-home-notice-entry-title">90天/365天 arXiv 专题回溯</strong>
-      <span class="dpr-home-notice-entry-summary">支持分片召回、断点评审与分页查看，核心论文与待复核结果分开展示。DeepSeek 费用按实际用量计算，不下载全量 PDF。</span>
+      <strong class="dpr-home-notice-entry-title">侧边栏动效、未读筛选与阅读页/大礼包导读全面升级</strong>
+      <span class="dpr-home-notice-entry-summary">修复「全部/未读」切换与远端已读同步；日报与会议支持整行折叠动效及日报标题吸底可见，论文条目新增 Arxiv/会议年份徽标并支持搜索；同步升级大礼包三阶段导读、顶会优先排序及论文页排版与日报看板样式。</span>
     </div>
   </div>
   <div class="dpr-home-site-stats" data-dpr-site-stats hidden aria-live="polite">
@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-11-02 ~ 2026-12-01</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-08</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 2 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 7 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>2</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>4</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>3</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-01 03:15:31 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-08 04:14:02 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,9 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>本期速读两篇点过程研究：一篇重评 Hawkes 过程与神经时序点过程，另一篇探讨健康保险理赔建模。最值得关注的是满分综述《Flexible Intensities Matter》，它为理解两类模型的灵活强度机制提供了系统参照；若关注应用，可接着看理赔场景那篇。普通读者不妨先读满分综述理清脉络，再带着具体业务问题读应用篇。</p>
+<p>今日共筛出 7 篇论文，精读 4 篇、速读 3 篇；其中两篇 9.0 分并列最高，主题集中在结构方程建模与事件生成建模。</p>
+<p>最值得看的是《Point Process Structural Equation Models》和《Competing Event World Models》：前者把点过程与结构方程结合，后者让自回归生成模型能够对“何时做、做什么”这类干预作出响应。</p>
+<p>普通读者可以先从这两篇 9.0 分论文入手，再按兴趣选读时间漂移、不规则多变量时序等 6~7 分的速读文章。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -78,12 +80,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">0 篇</strong>
+    <strong class="dpr-home-dashboard-count">4 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p class="dpr-home-dashboard-empty">今日暂无推荐。</p>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Point Process Structural Equation Models">Point Process Structural Equation Models</span></li><li><span class="dpr-home-dashboard-paper-title" title="Competing Event World Models: Autoregressive Generation Under Interventions on When and What to Do">Competing Event World Models: Autoregressive Generation Under Interventions on When and What to Do</span></li><li><span class="dpr-home-dashboard-paper-title" title="ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences">ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences</span></li></ul>
   </div>
-
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">tpp-es <strong>4</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -91,12 +93,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">2 篇</strong>
+    <strong class="dpr-home-dashboard-count">3 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Flexible Intensities Matter: A Comprehensive Re-evaluation of Hawkes Processes and Neural Temporal Point Processes">Flexible Intensities Matter: A Comprehensive Re-evaluation of Hawkes Processes and Neural Temporal Point Processes</span></li><li><span class="dpr-home-dashboard-paper-title" title="Neural Marked Point Processes for Health Insurance Claims">Neural Marked Point Processes for Health Insurance Claims</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="If You Catch My Drift: Understanding Temporal Shift in Neural Risk Prediction">If You Catch My Drift: Understanding Temporal Shift in Neural Risk Prediction</span></li><li><span class="dpr-home-dashboard-paper-title" title="IRMA: Irregular Multivariate Time Series Forecasting and Classification with Transformers">IRMA: Irregular Multivariate Time Series Forecasting and Classification with Transformers</span></li><li><span class="dpr-home-dashboard-paper-title" title="A Health Trajectory Model with Language-Informed Data Assimilation">A Health Trajectory Model with Language-Informed Data Assimilation</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">tpp-es <strong>2</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">tpp-es <strong>3</strong></span></div>
 </section>
 </div>
 
@@ -108,6 +110,6 @@
   <div class="dpr-home-promo-meta">
     <span>QQ群 <strong>583867967</strong></span>
     <span class="dpr-home-promo-separator" aria-hidden="true">·</span>
-    <span>已有 <strong>1,491</strong> 人参与交流</span>
+    <span>已有 <strong>1,641</strong> 人参与交流</span>
   </div>
 </div>

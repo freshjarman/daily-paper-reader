@@ -1,0 +1,800 @@
+Title: A Health Trajectory Model with Language-Informed Data Assimilation
+
+URL Source: https://arxiv.org/pdf/2611.39583v1
+
+Published Time: Tue, 01 Dec 2026 03:34:34 GMT
+
+Number of Pages: 22
+
+Markdown Content:
+Preprint. 
+
+# A Health Trajectory Model with Language-Informed Data Assimilation 
+
+Songchi Zhou 1 Sihang Zeng 2 Tianle Hu 3 Sheng Yu 1, ∗ 
+
+> 1
+
+Department of Statistics and Data Science, Tsinghua University  
+
+> 2
+
+Department of Biomedical Informatics, Harvard Medical School  
+
+> 3
+
+Department of Computer Science and Technology, Tsinghua University  
+
+> ∗
+
+Corresponding author: syu@tsinghua.edu.cn 
+
+## Abstract 
+
+Longitudinal electronic health records (EHRs) document a patient’s hospital course through irregular measurements, coded events and clinical text. Individual measure-ments can be sparse, and a fixed panel of variables can omit evidence recorded elsewhere in the chart. We introduce HealthArc, a continuous-time trajectory model based on language-informed data assimilation. Between updates, a neural ordinary differential equation evolves the latent state, with a separate control vector encoding recorded interventions. At each update, a shared language encoder represents the available obser-vations from their clinical descriptions and any recorded values and units. The difference between this embedding and the one predicted from the propagated state guides the correction, so even a single observation can update the trajectory without imputation. We trained HealthArc separately on MIMIC-IV and eICU, with 0.42 million training admissions across the two cohorts. On matched inputs, HealthArc reduced first-week physiological standardized mean absolute error by 6.7% and 3.4%, respectively, relative to the strongest baseline in each cohort. Uno’s concordance for in-hospital mortality reached 0.814 and 0.747, compared with 0.808 and 0.657 for the strongest survival base-lines. Using full structured histories with the same architecture raised concordance to 0.859 and 0.783. In both cohorts, the inferred states distinguished subsequent circulatory failure, severe respiratory failure and hyperglycemia. Unsupervised clustering identified groups with different clinical profiles and hospital survival. Latent-state neighbors had more similar measured organ function than neighbors selected by charting patterns. These results show that language-informed assimilation can integrate sparse clinical observations into trajectories that retain information about a patient’s subsequent course. 
+
+## 1 Introduction 
+
+During a hospital stay, a patient’s evolving condition is documented piecemeal through numerical measurements, coded events and, in general clinical systems, free-text notes (Hripcsak and Albers, 2013; Rajkomar et al., 2018). Vital signs may be charted many times between successive blood tests (Cheng et al., 2020), leaving many individual variables sparse even as the overall chart grows and the subset of recorded measurements shifts across assessments (De Brouwer et al., 2019). Observation timing also reflects clinical decisions: whether a laboratory test is ordered and how quickly it is repeated can carry prognostic signal alongside its value (Agniel et al., 2018). Conventional clinical time-series models encode part of this sampling process by tracking missingness indicators or the time elapsed since each variable in a predefined panel was last measured (Harutyunyan et al., 2019; Che et al., 2018). A model restricted to fixed variable channels, however, registers that a target laboratory value is absent yet overlooks relevant clinical evidence documented elsewhere in the chart. In an intensive care unit (ICU) mortality study, for example, adding clinical notes to physiological time series improved predictive performance (Khadanga et al., 2019). Tracking a patient’s condition therefore requires propagating earlier evidence across irregular gaps while incorporating new observations whenever they arrive in a different clinical form. Recent longitudinal EHR models approach irregular histories along two lines. Generative event-sequence models forecast which clinical records will appear next, covering diagnoses and death in Delphi (Shmatko et al., 2025) and extending to investigations, medications and associated numerical values in SurvivEHR (Gadd et al., 2026). Once a blood pressure reading or laboratory test is charted, however, it also provides new evidence that should refine an ongoing estimate of the patient’s condition. Continuous-time state-space models address this dual role. HealthFlux evolves a continuous latent health state trained to predict the next clinical event and its timing, revising that state recurrently from discrete clinical event embeddings or modality-specific encodings of prespecified numerical features (Wang et al., 2026). Yet this architecture still depends on fixed numerical channels or separate modality encoders, preventing clinical 1arXiv:2611.39583v1 [cs.LG] 29 Nov 2026 Preprint. entries recorded outside the predefined schema from directly refining the latent state. Assimilating heterogeneous, irregularly arriving clinical observations into a unified continuous-time trajectory without fixed panels or imputation remains an open challenge. Natural clinical language offers a common format for diverse observations without committing to a fixed input schema. Pretrained language models can encode patient histories written as medical code descrip-tions, with values and units included when available, for downstream outcome prediction (Hegselmann et al., 2026). In parallel, predictive-representation models such as Clin-JEPA encode the observations available in each hour and forecast subsequent hourly latent representations conditioned on interventions (Yang et al., 2026). Combining a shared language interface with representation prediction suggests a direct way to assimilate irregular records: if a continuous latent state predicts the language embedding of the next clinical observation, the difference between the observed and predicted embeddings can guide a state update even when consecutive entries describe different clinical variables. Here we introduce HealthArc, a continuous-time trajectory model based on language-informed data assimilation (Figure 1). HealthArc evolves a patient’s latent health state continuously under a neural ordinary differential equation (ODE) conditioned on separately encoded clinical interventions, while updating that state whenever new observations arrive using the prediction residual between observed and anticipated language embeddings (Section 3). Through this shared language space, even a single measurement or bedside assessment can update the trajectory without fixed variable panels or missing-ness imputation. Across two large inpatient cohorts, MIMIC-IV and eICU, we evaluate HealthArc on physiological forecasting and in-hospital mortality prediction, comparing against task-specific baselines on matched clinical variables and testing expansion to full structured clinical histories. We also examine the clinical structure of the learned latent states and trajectories (Sections 4–5). 
+
+## 2 Related work 
+
+Longitudinal EHR foundation models. Several foundation models represent a patient’s longitudinal record as a sequence of discrete clinical events that can be extended forward in time, including Foresight and ETHOS (Kraljevic et al., 2024; Renc et al., 2024). Delphi generates candidate disease trajectories by iteratively sampling the next diagnosis and its waiting time conditioned on past history (Shmatko et al., 2025), while ReClaim models disease onset and healthcare expenditure from medical claims (Ma et al., 2026). Other models forecast numerical values alongside clinical events. SurvivEHR predicts which event occurs next across the record, when it occurs and, for numerical investigations, its value (Gadd et al., 2026). ORA instead models the time to the next occurrence of each individual code together with its associated value when available (Jing et al., 2026). DT-GPT forecasts numerical clinical trajectories using language models (Makarov et al., 2025), whereas time-conditioned forecasting predicts the event type at a queried future time followed by its value token conditioned on that type (Kang et al., 2026). A complementary group of models learns representations directly for downstream clinical queries. APOLLO integrates structured events, clinical text and images for downstream prediction (Zhang et al., 2026), whereas MOTOR pretrains representations on right-censored time-to-event tasks (Steinberg et al., 2024). More recently, ICareFM estimates the risk of crossing prespecified clinical thresholds (Burger et al., 2026), and EveryQuery conditions predictions on structured task queries (Chandak et al., 2026). Whereas these approaches focus on discrete event generation, time-to-event risk modeling or structured query interfaces, HealthArc assimilates heterogeneous clinical observations in a shared language space to maintain a single continuous-time latent health trajectory. 
+
+Continuous-time models and state estimation. State estimation seeks to infer a latent clinical condition from sparse, noisy measurements. In classical linear filtering, the residual between an incoming measure-ment and its model prediction drives the state correction (Kalman, 1960). Neural continuous-time models extend this idea to nonlinear, irregularly sampled series. ODE-RNNs and neural continuous-discrete state-space models propagate hidden states or belief distributions across irregular intervals (Rubanova et al., 2019; Ansari et al., 2023). GRU-ODE-Bayes alternates continuous latent evolution with Bayesian-style updates at observed entries (De Brouwer et al., 2019), whereas neural controlled differential equations (neural CDEs) drive latent dynamics along an interpolated path of observations (Kidger et al., 2020). In clinical survival analysis, SurvLatent ODE models competing risks from continuous latent trajectories (Moon et al., 2022), while TrajSurv aligns neural CDE trajectories with clinical severity scores through a contrastive objective (Zeng et al., 2025). HealthFlux couples continuous latent state evolution with recurrent observation updates across clinical and biological modalities (Wang et al., 2026). HealthArc builds on this continuous-discrete paradigm by computing state corrections directly from the discrepancy between predicted and observed language representations of clinical entries. 
+
+Predictive representations and observation updates. Predicting features of upcoming observations provides a reference for interpreting new data. Predictive-state inference machines learn filtering updates 2Preprint. a Language encoding  
+
+> Available records and their clinical attributes
+> Observations Interventions
+> Records at
+> Heart rate: 86 bpm Resp. rate: 18 /min Temperature: 37 °C Creatinine: 1.2 mg/dL Diagnosis: AKI Assessment: alert
+> Records at
+> Norepinephrine 0.05 μg/kg/min Intravenous infusion Mechanical ventilation
+
+LLM encoding   
+
+> Clinical names · values · units · attributes Observation Intervention
+> b
+
+Continuous health dynamics     
+
+> Observed history Forecast
+> Cutoff Sample Δ
+> 0τ
+> Propagate to cutoff (N: last history update)
+> Language-informed state correction
+> Prior Updated
+
+−   
+
+> Prediction from
+> Residual
+> Interventions control the fl ow
+> Norepinephrine infusion recorded at
+> Hold until the next intervention.
+> c
+
+Observation embedding prediction  
+
+> Predictor
+> stop-gradient Huber loss
+> d
+
+Clinical predictions from the shared trajectory        
+
+> Huber loss at measurement times Survival negative log-likelihood Estimate the value from the state at the query time. Accumulate the predicted death hazard .
+> Physiological variable (e.g., heart rate) In-hospital survival probability
+> Heart rate (bpm)
+> τ
+> observed value 10τ
+> Learned correction
+> Target Prediction Prior control
+> Death or censoring at
+> Language-encoded record
+
+Figure 1: HealthArc overview. (a) At recording time ti, a shared language encoder Eη embeds available clinical observations into eoi and recorded interventions separately into eai . (b) A shared neural ODE vector field fθ evolves the latent state continuously between updates and across the forecast horizon. At each observation update, the prediction residual ri corrects the propagated state ( z−
+
+i → z+
+
+i ), while recorded interventions update the external control vector ui for subsequent evolution. From the cutoff state zc, training samples a variational offset ∆, whereas evaluation starts deterministic point forecasts from the posterior mean. (c) Before each observation update, a predictor Gω anticipates the incoming observation embedding and is supervised by a Huber loss against the normalized target embedding with stop-gradient applied. (d) From the shared forecast trajectory zpred (τ), the physiological prediction head estimates a queried variable v as ˆ yv(τ) at elapsed time τ, and the mortality prediction head integrates the instantaneous hazard to obtain survival probability S(τ).by predicting future observation features (Sun et al., 2016), while joint-embedding predictive architectures learn to predict target representations in latent embedding space rather than raw input space (Assran et al., 2023). Within longitudinal EHRs, SMB-Structure combines next-token prediction with an embedding prediction objective over partially masked future records (Adam et al., 2026), and Clin-JEPA forecasts future hourly state representations conditioned on clinical actions (Yang et al., 2026). HealthArc applies representation prediction at each irregular update time: the propagated latent state anticipates the language embedding of the incoming observations, and the difference between the actual and predicted embeddings guides each state revision. 
+
+## 3 HealthArc: Continuous-time dynamics and language-informed assimilation 
+
+Figure 1 summarizes the HealthArc architecture. Given an irregular clinical history of static baseline attributes, clinical observations and interventions (Section 3.1), we map the clinical entries recorded at each update into a shared language space and assimilate the pre-cutoff history by alternating continuous-time neural ODE propagation with residual-based observation updates, while recorded interventions update an external control vector and a step-wise embedding prediction loss supervises the pre-update predictor (Sections 3.2–3.3). At the forecast cutoff, we introduce a variational initial-state offset and evolve the shared latent trajectory forward under the same vector field to drive physiological and mortality prediction heads trained jointly (Sections 3.4–3.5). 3Preprint. 
+
+3.1 Problem formulation and clinical record structure 
+
+For a hospital admission p, let t0 = 0 denote the time of admission and let c > 0 denote the forecast cutoff measured in hours since admission. Let Sp denote any static baseline information available for the admission, such as sex, birth date or ethnicity, which may be empty when inputs are restricted to timestamped clinical variables. Up to the cutoff c, the observed clinical history is 
+
+Hp,c =
+
+
+
+Sp, (tp,i, Op,i, Ap,i) Np
+
+> i=1
+
+
+
+, 0 ≤ tp,1 < · · · < tp,Np ≤ c, (1) where tp,i is the i-th recording time in hours since admission, Np is the number of retained recording times up to c, Op,i is the set of clinical observations recorded at tp,i, and Ap,i is the set of clinical interventions 
+
+recorded at tp,i. Either Op,i or Ap,i may be empty at a given timestamp. 
+
+Observations versus interventions. Observations Op,i are clinical measurements and assessments that reflect the patient’s current condition, including vital signs, numerical or qualitative laboratory results, bedside assessments, fluid outputs, care-plan items and documented diagnoses. Interventions 
+
+Ap,i are recorded therapeutic actions and orders intended to alter the patient’s subsequent course, such as documented medication orders or administrations, intravenous infusions, mechanical ventilation, renal replacement therapy and procedures. Separating these two streams follows the state-space distinction between state measurements and external control inputs: observations serve as measurement evidence that updates the current latent state through prediction residuals, whereas interventions are excluded from observation prediction and instead update a control vector that conditions subsequent continuous-time evolution. When an intervention is followed by a rapid physiological change, subsequent observations register that shift and revise the latent state accordingly. In structured electronic health records, clinical entries can be routed into Op,i or Ap,i according to standardized event categories (Section 4.2 and Appendix A). Extending this partition to unstructured narrative clinical notes is discussed in Section 6. 
+
+Forecasting objective. Given Hp,c, we aim to forecast the patient’s clinical trajectory over a future horizon H > 0 measured in hours after the cutoff. Let τ ∈ (0, H] denote elapsed time since the cutoff c,corresponding to time c + τ since admission. For any τ ∈ (0, H], we target two clinical predictions: the value ˆ yv(τ) of a queried physiological variable v at time τ, and the estimated net mortality risk 1 − S(τ)
+
+over (0, τ], where S(τ) denotes the survival probability through elapsed time τ under right censoring of live discharges (Section 3.5). For readability, we omit the admission index p in the remainder of Section 3. 
+
+3.2 Language encoding, continuous dynamics and residual-based updates 
+
+During the observed history ( t ∈ [0, c]), we maintain a continuous-time latent health state z(t) ∈ Rdz
+
+of dimension dz alongside an intervention control vector ui ∈ Rdu of dimension du that stays constant between updates. At each pre-cutoff update time ti (i = 1, . . . , N), we denote the state propagated to ti
+
+just before assimilating observations by z− 
+
+> i
+
+and the updated state afterward by z+ 
+
+> i
+
+. Let moi = I(Oi̸ = ∅)
+
+and mai = I(Ai̸ = ∅) indicate whether observations and interventions are present at ti.
+
+Language encoding and initialization. A shared pretrained language encoder Eη maps serialized clinical text into a common embedding space Rde of dimension de, allowing variable combinations of clinical entries to enter the model without fixed panels or imputation. Whenever observations or interventions are present at ti, we serialize each set into plain-text clinical descriptions (including any recorded numerical or textual values and units) and apply Eη . Static baseline attributes S are likewise encoded via Eη into a pooled static input estat and mapped by a learned projection Pstat into a static context vector ξ ∈ Rdξ of dimension dξ :
+
+eoi = Eη (Oi) ∈ Rde (moi = 1), eai = Eη (Ai) ∈ Rde (mai = 1), ξ = Pstat (estat ) ∈ Rdξ , (2) where Eη (·) operates on the serialized text of each set, and estat is zero-filled when S = ∅ so that Pstat 
+
+outputs a shared default static context (Appendix A). At admission ( t0 = 0), we initialize the latent state and control vector as 
+
+z+ 
+
+> 0
+
+= zinit + Pinit (ξ), u0 = 0 ∈ Rdu , (3) where zinit ∈ Rdz is a learned initial state vector and Pinit is a learned projection of ξ.
+
+Intervention control sequence. Interventions act as external control inputs to the latent dynamics rather than state measurements, updating the control sequence via a learned projection network Pa:
+
+ui =
+
+Pa(eai ), mai = 1, 
+
+ui−1, mai = 0, i = 1, . . . , N. (4) 4Preprint. An intervention recorded at ti updates ui to govern the subsequent continuous-time evolution without inducing an instantaneous jump in z(t). When no intervention is recorded at ti (mai = 0), the active control ui−1 carries forward, and admissions without recorded interventions run unchanged with ui = 0
+
+throughout. 
+
+Continuous-time state propagation. Between successive update times ti−1 and ti (i = 1, . . . , N), a neural network vector field fθ governs the continuous-time evolution of z(t) with the preceding active control ui−1 and static context ξ held fixed: 
+
+dz (t)
+
+dt = fθ (z(t), ui−1, ξ) , t ∈ [ti−1, ti), z(ti−1) = z+
+
+> i−1
+
+. (5) Integrating Equation (5) across [ti−1, ti] yields the pre-update state at ti (with z− 
+
+> 1
+
+= z+ 
+
+> 0
+
+if t1 = 0): 
+
+z− 
+
+> i
+
+= z+ 
+
+> i−1
+
++ 
+
+> Zti
+> ti−1
+
+fθ (z(t), ui−1, ξ) dt . (6) 
+
+Residual-based observation update. Following continuous-discrete filtering (Kalman, 1960; De Brouwer et al., 2019; Ansari et al., 2023), we update the latent state using the prediction residual of an incoming observation rather than overwriting it with raw inputs. Before assimilating Oi, a neural predictor Gω maps the propagated state z− 
+
+> i
+
+into the shared language space, producing Gω (z− 
+
+> i
+
+) ∈ Rde as the observation embedding predicted from the history up to ti−1. Whenever observations are present (moi = 1), we apply the same normalization LN a to the observed and predicted embeddings and subtract the prediction from the observation to obtain the residual ri ∈ Rde , which drives the state correction (while z+ 
+
+> i
+
+= z− 
+
+> i
+
+when moi = 0): 
+
+ri = LN a(eoi ) − LN a
+
+ Gω (z− 
+
+> i
+
+) ,
+
+z+ 
+
+> i
+
+= z− 
+
+> i
+
++ Cϕ(z− 
+
+> i
+
+, ri),
+
+Cϕ(z, r) = Fϕ([ LN z(z), r]) ⊙ tanh (Wϕr).(7) Here LN a is a Layer Normalization layer with learned coordinate-wise scale and bias applied identically to eoi and Gω (z− 
+
+> i
+
+) before subtraction, so the shared bias cancels while the learned scale weights each coordinate of the standardized embedding difference. Separately, LN z normalizes z− 
+
+> i
+
+with its own learned scale and bias before concatenation [·, ·] with ri, allowing updates to depend on the patient’s current state. The correction module Cϕ pairs a neural network Fϕ (outputting a candidate correction in 
+
+Rdz ) with a bias-free linear projection Wϕ ∈ Rdz ×de and elementwise multiplication ⊙, applying signed coordinate-wise gating via tanh (Wϕri). When the normalized embeddings match, ri = 0 and the bias-free gate makes the correction zero, giving z+ 
+
+> i
+
+= z− 
+
+> i
+
+.
+
+Timestamp-wise versus temporally grouped assimilation. Assimilating every retained recording time in Equation (1) directly defines timestamp-wise assimilation , where the number of updates equals the number of recording times ( N = Np). In densely charted ICU admissions, temporally grouped assimilation 
+
+reduces update frequency without discarding clinical entries. Consecutive observation-only timestamps are concatenated in chronological order, each tagged with its time offset relative to the group’s final timestamp, as long as the group spans at most a preset maximum window duration and fits within the encoder’s context window. Each group then serves as a single observation set Oi encoded into eoi and assimilated at its final timestamp ti, reducing the update count to N ≤ Np while leaving Equations (2)–(7) unchanged. Any recorded intervention closes the preceding observation group and is processed at its exact timestamp together with any simultaneous observations (Appendix A). 
+
+3.3 Historical observation-embedding prediction 
+
+The auxiliary loss trains Gω to anticipate the embedding of incoming clinical observations from the pre-update state z− 
+
+> i
+
+before the entries at ti are assimilated. When those observations arrive, Equation (7) uses the difference between their normalized language embedding and the normalized prediction to revise the state. Following predictive-representation learning (Assran et al., 2023; Yang et al., 2026), we supervise Gω (z− 
+
+> i
+
+)
+
+directly against eoi at every observation update ti. Unlike LN a in Equation (7), this loss applies parameter-free Layer Normalization LN 0 (zero mean and unit variance per vector, without learned scale or bias) to form ˆ ei = LN 0(Gω (z− 
+
+> i
+
+)) and e∗ 
+
+> i
+
+= sg [LN 0(eoi )] (Figure 1c). If LN a were used inside the loss, the optimizer could trivially shrink the loss by scaling down its learned coordinate weights without improving Gω.5Preprint. Using parameter-free LN 0 removes that shortcut, while the stop-gradient operator sg [·] blocks gradients through e∗ 
+
+> i
+
+so this auxiliary loss updates the predictor and trajectory dynamics toward the encoded observation rather than pulling the target representation directly. At observation update i, averaging the Huber penalty ρ across the de coordinates of ˆ ei − e∗ 
+
+> i
+
+gives the per-update loss ℓhist, i = 1 
+
+> de
+
+∑de 
+
+> j=1
+
+ρ( ˆei,j − e∗
+
+> i,j
+
+). Letting I = {i | moi = 1} index an admission’s observation updates, the per-admission historical embedding prediction loss is ¯ℓhist = 1
+
+|I| ∑
+
+> i∈I
+
+ℓhist, i = 1
+
+|I| ∑
+
+> i∈I
+
+1
+
+dede
+
+# ∑
+
+> j=1
+
+ρ
+
+
+
+ˆei,j − e∗
+
+> i,j
+
+
+
+. (8) Averaging ¯ℓhist across admissions with at least one observation update yields the cohort objective Lhist 
+
+(Appendix A). 
+
+3.4 Forecasting beyond the cutoff 
+
+After the final pre-cutoff update at tN ≤ c, we integrate the same vector field fθ from tN to the forecast cutoff c under the active control uc = uN (with zc = z+ 
+
+> N
+
+if tN = c): 
+
+zc = z+ 
+
+> N
+
++ 
+
+> ZctN
+
+fθ (z(t), uN , ξ) dt . (9) Since pre-cutoff records are sparse and partial, multiple underlying physiological states can be consistent with the same observed history. Following variational Latent ODEs (Rubanova et al., 2019; Moon et al., 2022), we model initial-state uncertainty at the cutoff by adding a latent offset ∆ ∈ Rdz drawn from a diagonal Gaussian approximate posterior: 
+
+qψ(∆ | zc) = N
+
+
+
+μ∆(zc), diag (σ2
+
+> ∆
+
+(zc)) 
+
+
+
+, (10) where neural networks μ∆ and σ∆ (parameterized by ψ) output the mean shift and coordinate-wise standard deviation. During training, a Kullback–Leibler penalty regularizes qψ(∆ | zc) toward a zero-mean isotropic Gaussian prior p(∆) = N (0, σ20 Idz ), where σ0 > 0 is a preset prior-scale hyperparameter (Appendix A). This zero-centered prior regularizes the initial forecast state toward zc, while μ∆(zc) allows a learned, history-dependent shift in its mean. To distinguish post-cutoff trajectories from z(t), we denote the forecast latent state at elapsed time 
+
+τ ∈ [0, H] by zpred (τ), evolving under the same vector field fθ with uc and ξ held fixed: 
+
+zpred (0) = zc + ∆, dz pred (τ)
+
+dτ = fθ
+
+
+
+zpred (τ), uc, ξ
+
+
+
+, 0 ≤ τ ≤ H. (11) During training, we draw one sample ∆ ∼ qψ(∆ | zc) per admission via the reparameterization trick and share zpred (τ) across both clinical prediction heads. At evaluation time, deterministic point forecasts start from the posterior mean zpred (0) = zc + μ∆(zc).
+
+3.5 Clinical prediction heads and joint training objective Point-in-time physiological forecasting. To predict a physiological variable v at elapsed time τ ∈ (0, H]
+
+on a standardized scale (Appendix A), let mv ∈ { 0, 1 } indicate whether v was measured before the cutoff and let bv denote its last pre-cutoff standardized measurement (set to zero when mv = 0). From zpred (τ),
+
+v, τ, mv and bv, the physiological prediction head Dphys outputs ˜ yv(τ) = Dphys (zpred (τ), v, τ, mv, bv) and forms the prediction ˆyv(τ) = 
+
+bv + 1 − exp {− softplus (αv)τ} ˜yv(τ), mv = 1, ˜yv(τ), mv = 0, (12) where softplus (x) = log (1 + ex ) and αv is a learned scalar parameter specific to variable v. When v was measured before the cutoff ( mv = 1), the time-dependent gate rises from zero at τ = 0 toward one as τ
+
+grows, anchoring short-horizon forecasts to bv, whereas unobserved variables ( mv = 0) are predicted directly. Let M = {(vk, τk, yk)}Mk=1 denote the future standardized physiological measurements observed for an admission over (0, H], with per-measurement error ℓphys, k = ρ( ˆyvk (τk) − yk). Its per-admission physiological forecasting loss is ¯ℓphys = 1
+
+M
+
+> M
+
+# ∑
+
+> k=1
+
+ℓphys, k = 1
+
+M
+
+> M
+
+# ∑
+
+> k=1
+
+ρ  ˆyvk (τk) − yk
+
+ , (13) and averaging ¯ℓphys across admissions with at least one future measurement yields Lphys .6Preprint. 
+
+Interval mortality risk. Following continuous-time survival ODEs (Tang et al., 2022), the mortality prediction head Dmort maps zpred (τ) to a strictly positive instantaneous hazard of in-hospital death, 
+
+λ(τ) = Dmort (zpred (τ)) > 0, and the cumulative hazard evolves as dΛ(τ)/dτ = λ(τ) with Λ(0) = 0. We integrate zpred (τ) and Λ(τ) jointly as a coupled ODE system over [0, H]. For post-cutoff follow-up duration T ∈ (0, H] and death indicator δ ∈ { 0, 1 } (with δ = 1 at in-hospital death and δ = 0 when censored at live discharge or horizon H), the cumulative hazard, survival probability and exact-time negative log-likelihood contribution are 
+
+Λ(T) =  
+
+> ZT
+> 0
+
+λ(τ) dτ, S(T) = exp [−Λ(T)] , ℓsurv = Λ(T) − δ log λ(T). (14) Averaging ℓsurv across admissions with valid mortality follow-up gives Lmort (Figure 1d). Under condi-tionally independent censoring given the observed history, the estimated net mortality risk by elapsed time τ ∈ (0, H] is 1 − S(τ).
+
+Joint learning. Physiological measurements and mortality outcomes jointly supervise zpred (τ). To encourage smooth latent dynamics, we average the per-admission integrated squared velocity ℓkin =
+
+R T 
+
+> 0
+
+∥dz pred (τ)/dτ∥22 dτ across admissions with positive mortality follow-up to form Lkin . To regularize the variational cutoff posterior, we average the per-coordinate Kullback–Leibler divergence ℓcut = 
+
+> 1
+> dz
+
+KL  qψ(∆ | zc) ∥ N (0, σ20 Idz ) across admissions to form Lcut . Combining all five cohort-averaged terms yields the joint objective: 
+
+L = E∆∼qψ (·| zc )
+
+h
+
+Lphys + λmort Lmort + λkin Lkin 
+
+i
+
++ λhist Lhist + βcut Lcut , (15) where the expectation is approximated using one reparameterized sample ∆ ∼ qψ(∆ | zc) per admission, and λmort , λkin , λhist and βcut are nonnegative weights relative to unit weight on Lphys . Under L, we train all trajectory-model parameters and the low-rank adapters of the pretrained language encoder jointly in a single stage (Appendix A). 
+
+## 4 Evaluation of health trajectories 
+
+We compare physiological and mortality forecasts with task-specific baselines using matched inputs in two inpatient cohorts. We also evaluate forecasts from full structured histories and measure the computational cost of grouping observations. Finally, we examine whether cutoff states distinguish subsequent acute events and how the learned trajectories relate to clinical course and hospital survival. 
+
+4.1 Data and study cohorts 
+
+MIMIC-IV v3.1 contains inpatient records from Beth Israel Deaconess Medical Center (Johnson et al., 2023; 2024), and the eICU Collaborative Research Database v2.0 contains critical care records from hospitals across the United States (Pollard et al., 2018; 2019). We obtained both datasets from PhysioNet (Pollard et al., 2026) and used versions converted to the Medical Event Data Standard (MEDS) (McDermott et al., 2026). Each MEDS conversion supplied an 80/10/10 split into training, tuning and test sets, partitioned by patient in MIMIC-IV and by hospital admission in eICU. For each eligible admission, HealthArc observed the first c = 36 hours since admission and forecast 41 physiological variables spanning vital signs, serum chemistries, liver tests, blood counts and coagulation panels (Table 4), together with in-hospital mortality over the following week ( H = 168 h). Admissions were included if hospital discharge occurred after the 36-hour cutoff, total length of stay was at most 180 days, and at least eight historical entries were recorded by the cutoff. Table 1 summarizes the training and test cohorts together with the observations available for each test endpoint. To assess longer-range forecasting from the same 36-hour history, we also evaluated horizons at the 95th percentile of training follow-up ( H = 415 h in MIMIC-IV and H = 494 h in eICU; Appendix A.2). 
+
+4.2 Clinical inputs and training 
+
+All HealthArc configurations were trained separately within each cohort on the same forecast targets. Within both MEDS conversions, entries carrying medication, infusion, treatment, procedure or HCPCS event-code prefixes were routed deterministically to the intervention stream Ai, and all other timestamped clinical entries to the observation stream Oi (Appendix A). For a fair comparison with fixed-channel baselines, we defined a common input catalogue of 41 physiological variables and 20 intervention channels with comparable definitions across both cohorts (Table 4), restricting inputs to those 61 timestamped 7Preprint. Table 1: Training and test admissions in MIMIC-IV and eICU. Age and length of stay are reported as medians [interquartile ranges]. Test outcomes are shown at each forecast horizon: admissions with mea-sured targets are test admissions with at least one post-cutoff measurement among the 41 physiological variables, and admissions in mortality comparison are test admissions with valid survival follow-up shared across all mortality models.                                           
+
+> MIMIC-IV eICU Training Test Training Test Admissions 305,236 38,218 116,338 14,527 Age at admission (years) 63 [48, 75] 63 [49, 75] 65 [53, 76] 65 [53, 76] Female, n(%) 161,720 (53.0) 19,707 (51.6) 53,968 (46.4) 6,800 (46.8) Length of stay (days) 4.13 [2.67, 7.08] 4.16 [2.67, 7.05] 5.69 [3.33, 9.66] 5.74 [3.35, 9.75]
+> Test outcomes 168 h 415 h 168 h 494 h Admissions with measured targets 29,537 29,595 13,738 13,741 Physiological measurements 4,706,751 6,413,557 25,030,956 34,169,838 Admissions in mortality comparison 38,215 38,215 14,410 14,410 Hospital deaths by horizon 506 757 635 946
+
+clinical channels without separate static demographic entries. Under this catalogue, we trained HealthArc with both timestamp-wise assimilation and temporally grouped assimilation (Section 3.2). To test whether HealthArc benefits from broader clinical context without changing its architecture, we also trained the temporally grouped model on the full clinical history : all structured clinical event types and static baseline entries (such as sex, birth records and, in eICU, ethnicity) available in the admission’s MEDS record by the 36-hour cutoff. Alongside numerical and qualitative measurements, this history includes structured bedside assessments, care-plan items, diagnoses timestamped before the cutoff and broader medication and treatment records. Neither study cohort includes longitudinal in-stay free-text progress notes: our MIMIC-IV v3.1 MEDS conversion uses the core structured hospital and ICU tables (its separate notes release provides discharge summaries and radiology reports rather than daily inpatient progress notes), and eICU v2.0 omits unstructured free-text clinical notes altogether for de-identification. Both grouped models used the same encoder architecture and state dimension. Each baseline received the same 61 common-catalogue variables in the input representation required by its architecture (Appendix A.1). 
+
+4.3 Baselines 
+
+For physiological forecasting, we compared HealthArc with three architectures designed for irregular multivariate time series: APN aggregates observations into adaptive temporal patches (Liu et al., 2026b), ASTGI predicts at a query time by aggregating neighboring observations on a spatio-temporal graph (Liu et al., 2026a), and GRUwE updates a recurrent state using exponential functions of elapsed time (Joshi and Hauskrecht, 2026). For mortality prediction, we compared against three longitudinal survival models: Dynamic-DeepHit applies temporal attention over a recurrent history (Lee et al., 2020), SurvLatent ODE encodes irregular history with an ODE-RNN (Moon et al., 2022), and TrajSurv learns continuous latent trajectories with a neural CDE (Zeng et al., 2025). Appendix A.1 details baseline input preparation and task adaptation. 
+
+4.4 Evaluation metrics and representation analyses 
+
+For physiological forecasting, we report standardized mean absolute error (sMAE, primary metric) and standardized root mean squared error (sRMSE), standardizing each variable by its training standard deviation in the common catalogue so errors are comparable across clinical units. Matching each cohort’s MEDS evaluation unit, we computed each metric separately per measured target within each MIMIC-IV patient or eICU admission, averaged across measured targets within that unit, and then averaged across units. We obtained 95% confidence intervals from 2,000 bootstrap resamples over evaluation units. For mortality prediction, we evaluated discrimination using Harrell’s concordance ( CH ), Uno’s inverse-probability-of-censoring-weighted concordance ( CU ) (Uno et al., 2011) and time-averaged cumula-tive/dynamic area under the receiver operating characteristic curve (AUC) (Bansal and Heagerty, 2019). We measured overall survival-probability error across the horizon using the integrated Brier score (IBS) for right-censored data (Mogensen et al., 2012), which integrates squared probability error over time using censoring weights estimated from the training partition. Concordance metrics rank admissions by estimated net risk of hospital death at the forecast horizon H. Appendix A.2 specifies the evaluation grid and numerical integration. 8Preprint. Table 2: Physiological forecasting over 168 hours after the 36-hour cutoff. Entries report sMAE and sRMSE averaged over targets and evaluation units ( ↓) with 95% bootstrap confidence intervals. Bold marks the best point estimate under the common input catalogue. Full clinical history includes all structured clinical event types available in the admission’s MEDS record by the cutoff.                           
+
+> MIMIC-IV eICU Model sMAE sRMSE sMAE sRMSE APN 0.440 [0.438, 0.443] 0.493 [0.491, 0.496] 0.501 [0.498, 0.503] 0.558 [0.555, 0.561] ASTGI 0.437 [0.434, 0.439] 0.489 [0.486, 0.492] 0.530 [0.528, 0.533] 0.586 [0.583, 0.589] GRUwE 0.444 [0.441, 0.446] 0.497 [0.494, 0.499] 0.654 [0.651, 0.657] 0.709 [0.706, 0.712]
+> HealthArc, common input catalogue
+> Timestamp-wise 0.410 [0.407, 0.412] 0.464 [0.461, 0.467] 0.476
+> [0.473, 0.478] 0.534
+> [0.531, 0.537] Temporally grouped 0.408
+> [0.405, 0.410] 0.462
+> [0.459, 0.465] 0.484 [0.481, 0.487] 0.542 [0.539, 0.545]
+> HealthArc, full clinical history
+> Temporally grouped 0.406 [0.403, 0.408] 0.460 [0.457, 0.463] 0.484 [0.481, 0.487] 0.542 [0.539, 0.545]
+
+Representation analyses. To examine what clinical information the inferred trajectory encodes for downstream tasks not directly used during training, we froze each cohort’s timestamp-wise HealthArc model trained on the common catalogue and fitted regularized logistic classifiers to the cutoff state zc to predict subsequent acute clinical events in both cohorts. In MIMIC-IV, we also grouped patients by their whole latent trajectories and tested whether patients with nearby forecast states had similar measured organ function (Appendix C). 
+
+## 5 Results 
+
+We first report first-week forecasting accuracy across MIMIC-IV and eICU, then examine the clinical structure encoded in cutoff states and full trajectories (Figures 2 and 3), and finally assess update efficiency and multi-week horizons. 
+
+5.1 Physiological and mortality forecasting HealthArc reduces first-week physiological error. Under the common input catalogue, both HealthArc assimilation schemes achieved lower first-week sMAE and sRMSE than APN, ASTGI and GRUwE in both cohorts (Table 2). With temporally grouped assimilation, the configuration shared with the full-history evaluation, sMAE reached 0.408 in MIMIC-IV and 0.484 in eICU. Relative to the strongest physiological baseline in each cohort, ASTGI at 0.437 in MIMIC-IV and APN at 0.501 in eICU, these represent sMAE reductions of 6.7% and 3.4%, with corresponding sRMSE reductions of 5.5% and 2.8%. Comparing the two update schemes, temporally grouped updates gave lower point estimates for both errors in MIMIC-IV, whereas timestamp-wise updates gave lower errors in eICU (sMAE 0.476, sRMSE 0.534). 
+
+HealthArc improves first-week mortality discrimination and probability error. Under the same common inputs, both HealthArc assimilation schemes also achieved higher mortality discrimination ( CH ,
+
+CU , AUC) and lower probability error (IBS) than Dynamic-DeepHit, SurvLatent ODE and TrajSurv over the first week (Table 3). With temporally grouped assimilation, HealthArc reached Uno’s concordance of 0.814 in MIMIC-IV and 0.747 in eICU, compared with the strongest baseline values of 0.808 for TrajSurv in MIMIC-IV and 0.657 for Dynamic-DeepHit in eICU. Between the two update schemes, timestamp-wise assimilation achieved higher discrimination and lower IBS in MIMIC-IV ( CU = 0.822, IBS 0.01272). In eICU, temporally grouped assimilation achieved higher concordance and AUC ( CU = 0.747), whereas timestamp-wise assimilation achieved lower IBS (0.03171). 
+
+Full structured histories substantially improve mortality prediction. Providing the temporally grouped model with the full structured clinical history instead of the common 61-channel catalogue substantially improved mortality prediction in both cohorts. Uno’s concordance rose from 0.814 to 0.859 in MIMIC-IV and from 0.747 to 0.783 in eICU, accompanied by higher time-averaged AUC and lower IBS in both cohorts (Table 3). First-week physiological sMAE fell slightly from 0.408 to 0.406 in MIMIC-IV and 9Preprint. Table 3: Mortality prediction over 168 hours after the 36-hour cutoff. CH and CU denote Harrell’s and Uno’s concordance, AUC denotes time-averaged cumulative/dynamic AUC, and IBS denotes integrated Brier score. Bold marks the best point estimate under the common input catalogue. 
+
+MIMIC-IV eICU Model CH ↑ CU ↑ AUC ↑ IBS ↓ CH ↑ CU ↑ AUC ↑ IBS ↓
+
+Dynamic-DeepHit 0.837 0.794 0.824 0.01321 0.703 0.657 0.698 0.03337 SurvLatent ODE 0.814 0.769 0.802 0.01315 0.514 0.505 0.519 0.03381 TrajSurv 0.847 0.808 0.834 0.01321 0.615 0.582 0.626 0.03552 
+
+HealthArc, common input catalogue 
+
+Timestamp-wise 0.865 0.822 0.853 0.01272 0.760 0.713 0.762 0.03171 
+
+Temporally grouped 0.860 0.814 0.850 0.01296 0.790 0.747 0.792 0.03252 
+
+HealthArc, full clinical history 
+
+Temporally grouped 0.900 0.859 0.891 0.01195 0.834 0.783 0.839 0.03058 
+
+remained 0.484 (to three decimal places) in eICU (Table 2). This pattern is consistent with the two input scopes: the common catalogue already covers the 41 forecast physiological variables, whereas the full structured history additionally supplies static baseline attributes, pre-cutoff diagnoses, care-plan items, bedside assessments and broader medication and treatment records that can carry additional prognostic signal for mortality without changing the model architecture. 0.0 0.5 1.0                                                                 
+
+> False-positive rate
+> 0.0 0.5 1.0
+> True-positive rate
+> n=1,727 | events=79
+> AUROC | AP Age/Sex 0.574 0.064 |Count-61 0.775 0.224 |mFPCA 0.824 0.274 |HealthArc 0.875 0.393 |
+> 0.0 0.5 1.0
+> False-positive rate
+> 0.0 0.5 1.0
+> True-positive rate
+> n=727 | events=86
+> AUROC | AP Age/Sex 0.519 0.117 |Count-61 0.601 0.199 |mFPCA 0.590 0.163 |HealthArc 0.663 0.245 |
+> 0.0 0.5 1.0
+> False-positive rate
+> 0.0 0.5 1.0
+> True-positive rate
+> n=4,625 | events=416
+> AUROC | AP Age/Sex 0.510 0.088 |Count-61 0.641 0.201 |mFPCA 0.794 0.378 |HealthArc 0.797 0.329 |
+> 0.0 0.5 1.0
+> False-positive rate
+> 0.0 0.5 1.0
+> True-positive rate
+> n=2,629 | events=138
+> AUROC | AP Age/Sex 0.502 0.050 |Count-61 0.760 0.185 |mFPCA 0.805 0.248 |HealthArc 0.837 0.307 |
+> 0.0 0.5 1.0
+> False-positive rate
+> 0.0 0.5 1.0
+> True-positive rate
+> n=1,666 | events=251
+> AUROC | AP Age/Sex 0.489 0.154 |Count-61 0.551 0.186 |mFPCA 0.538 0.174 |HealthArc 0.663 0.264 |
+> 0.0 0.5 1.0
+> False-positive rate
+> 0.0 0.5 1.0
+> True-positive rate
+> n=7,340 | events=1,039
+> AUROC | AP Age/Sex 0.500 0.147 |Count-61 0.629 0.249 |mFPCA 0.681 0.271 |HealthArc 0.684 0.296 |
+
+Circulatory failure (+8 h) a Severe respiratory failure (+24 h) b Hyperglycemia (+8 h) c
+
+> MIMIC-IV
+
+Circulatory failure (+8 h) d Severe respiratory failure (+24 h) e Hyperglycemia (+8 h) f
+
+> eICU
+
+Figure 2: Clinical event information in the cutoff state. Regularized logistic classifiers use the frozen cutoff state zc from HealthArc with timestamp-wise assimilation and the common catalogue. Comparators use age and sex (Age/Sex), per-channel pre-cutoff event counts across the 61 common channels (Count-61) or multivariate functional principal component analysis (mFPCA). Each panel lists the test sample size and positive count above the plot, and area under the receiver operating characteristic curve (AUROC) and average precision (AP) in the legend. Task definitions and fitting procedures appear in Appendix C. 
+
+5.2 Clinical structure of learned latent trajectories Cutoff states distinguish subsequent acute clinical deterioration. To test whether the inferred states transfer to acute clinical event classification tasks not directly used during training, we fitted regularized 10 Preprint. logistic classifiers to the frozen cutoff state zc in both cohorts (Figure 2). Across all six dataset–task pairs, cutoff-state classifiers distinguished admissions with subsequent circulatory failure, severe respiratory failure or measured hyperglycemia from admissions with confirmed negative assessments, achieving higher area under the receiver operating characteristic curve (AUROC) than comparators based on age and sex, 61-channel event counts (Count-61) or multivariate functional principal component analysis (mFPCA). For circulatory failure, AUROC reached 0.875 in MIMIC-IV and 0.837 in eICU. Average precision (AP) was also highest for HealthArc on five of the six tasks, whereas mFPCA achieved higher AP on MIMIC-IV hyperglycemia (0.378 versus 0.329). Table 8 reports 95% bootstrap confidence intervals for HealthArc’s AUROC and AP. Trajectory UMAP 1 Trajectory UMAP 2 
+
+Trajectory groups 
+
+> G1 n=7,228 G2 n=3,039
+> Trajectory UMAP 1
+
+Age     
+
+> 20 40 60 80 100
+> Trajectory UMAP 1
+> G1 male: 3,589/7,228 (49.7%) G2 male: 1,719/3,039 (56.6%)
+
+Sex  
+
+> Female Male
+> Trajectory UMAP 1
+> G1 278/7,227 (3.8%) G2 751/3,035 (24.7%)
+
+Acute respiratory failure  
+
+> Not coded Coded
+> Trajectory UMAP 1
+> G1 141/7,227 (2.0%) G2 489/3,035 (16.1%)
+
+Shock       
+
+> Not coded Coded
+> −10 −5 0510 15 State UMAP 1 −15 −10 −5 0510 15 State UMAP 2
+
+Latent states and local flow               
+
+> G1, n=126 G2, n=702
+> 015 30 Glucose <70 or ≥180 mg/dL
+> 020 40 Bicarbonate <22 mmol/L
+> 030 60 Respiratory rate ≥22 breaths/min
+> 015 30 Heart rate >100 beats/min
+> 072 168 020 40 Sodium <135 or >145 mmol/L
+> 072 168 015 30 Potassium <3.5 or >5 mmol/L
+> 024 72 120 168 88 92 96 100
+> Kaplan-Meier survival (%)
+
+Survival by trajectory group G1 G2                     
+
+> Log-rank P= 6.1 × 10 −52
+> Adjusted Cox HR = 9.56 (95% CI 6.70-13.63) Cox P= 1.2 × 10 −35
+> G1 7227 5666 3331 2030 1315 G2 3037 2750 2090 1525 1129
+> −10 −5 0510 15 20 State UMAP 1 −15 −10 −5 0510 15 State UMAP 2
+
+Pre-death states and matched controls           
+
+> Death cases Matched controls
+> −1.00 −0.75 −0.50 −0.25 0.00 0.25 0.50 0.75 1.00
+> Direction similarity (cosine)
+> 0.5 124
+> Net displacement ratio (death/control)
+> 0.5 1.0 1.5 Mean absolute SOFA component difference Respiratory Neurologic Cardiovascular Liver Coagulation Renal
+
+Organ-state similarity    
+
+> Record volume & timing Latent state
+> 0-24 h 24-72 h 72-168 h
+> Time from cutoff (h) Abnormal measurements (%)
+
+Physiological abnormalities 
+
+> Time from cutoff (h)
+
+Latent change in matched pairs 
+
+ab de gcf        
+
+> G1 G2
+> 04812 16
+> SOFA score
+> 0.25x0.5x 1x 2x 4x
+> Death/control density ratio
+
+Figure 3: Clinical organization of HealthArc trajectories. All panels show analyses in the MIMIC-IV test cohort. (a) Whole trajectories embedded with UMAP and colored by unsupervised trajectory group (G1, G2) and admission characteristics. (b) Individual states at complete six-component SOFA assessments, colored by the patient-balanced local mean SOFA score. (c) Patient-averaged fractions of abnormal measurements in successive 12-hour windows, with pointwise 95% bootstrap intervals. (d) Kaplan–Meier survival curves (95% confidence bands) censoring live discharges. The displayed Cox hazard ratio is adjusted for age and sex across all 10,264 patients with valid follow-up. (e) Forecast states for age-and sex-matched case–control pairs evaluated at the same elapsed time since cutoff before the case’s death. Pink and blue shading indicate higher relative density of death cases and controls, respectively. Arrows in (b) and (e) show local directions of state change where split-half patient samples agree, with darker arrows indicating greater patient support. (f) Direction cosine and displacement-length ratio for paired displacements from cutoff, zpred (τ) − zpred (0), across the 244 pairs with τ > 0. (g) Mean absolute differences in measured SOFA components for training neighbors selected by latent state versus recording volume and timing. Symbols mark the three forecast periods and whiskers show pointwise 95% patient-bootstrap intervals. 
+
+Unsupervised trajectories separate clinical courses and hospital survival. Moving from a single cutoff snapshot to full trajectories in MIMIC-IV, unsupervised grouping of trajectories separated hospital courses with sharply different clinical profiles and survival. Using dynamic time warping (DTW) on training trajectories from 24 hours before cutoff through the 168-hour forecast week, without clinical scores or 11 Preprint. outcome labels, we fitted two reference paths and assigned each of the 10,267 eligible test patients to its closer path (7,228 in group G1 and 3,039 in group G2). Admission-level diagnosis codes for acute respiratory failure (24.7% versus 3.8%) and shock (16.1% versus 2.0%) were much more frequent in G2 than in G1 (Figure 3a). Mapping individual states at complete six-component Sequential Organ Failure Assessment (SOFA) evaluations showed higher local mean scores along the upper arc of the Uniform Manifold Approximation and Projection (UMAP) embedding and in smaller peripheral regions (Figure 3b). Even across regions of comparably high SOFA scores, model-implied transition arrows pointed in different directions, indicating divergent paths of latent-state evolution. Complete six-component SOFA assessments occurred more frequently in G2, which contributed 702 of the 828 patients on this map. Across successive 12-hour windows (Figure 3c), low bicarbonate was initially more common in G2 before the two groups converged later in the week, while elevated respiratory and heart rates together with abnormal glucose, sodium and potassium remained more frequent in G2 throughout. Patient-averaged abnormal respiratory-rate fractions over the forecast week were 34.1% in G2 versus 27.4% in G1 among assessed patients (Appendix C). Over the first week, 36 of 7,227 G1 patients with mortality follow-up died in hospital, compared with 204 of 3,037 in G2, yielding an age- and sex-adjusted Cox hazard ratio of 9.56 (95% CI 6.70–13.63; Figure 3d). Since sicker patients are also monitored more intensively, we also fitted a sensitivity Cox model among patients with complete pre-cutoff recording features (timestamp count, total text length, time since last observation and median inter-observation gap), where the G2-to-G1 hazard ratio remained 4.11 (95% CI 2.32–7.30). Whole-path membership thus retained substantial prognostic association beyond charting volume and timing. 
+
+Pre-death forecast states occupy shifted latent regions. Independent of the two trajectory groups, pre-death forecast states concentrated in distinct regions of latent space relative to age- and sex-matched controls. We compared MIMIC-IV test patients who died in hospital with matched controls still under follow-up at each case’s death time, evaluating both at the last forecast time before death (the same elapsed time since cutoff). Although the two distributions overlapped in UMAP projection, pre-death states concentrated along the upper and left regions whereas controls concentrated toward the lower right (Figure 3e). To inspect post-cutoff movement in the original 256-dimensional latent space, we computed each patient’s displacement from cutoff, zpred (τ) − zpred (0), across the 244 pairs with τ > 0. Paired displacement vectors formed an acute angle (positive cosine similarity) in 203 of 244 pairs, with a median cosine of 0.543 (interquartile range 0.180–0.819) and a median case-to-control displacement length ratio of 1.069 (interquartile range 0.883–1.456; Figure 3f). Thus, paired pre-death and control trajectories occupied shifted regions in the projected state map while showing partial directional alignment, rather than opposite movement, in their post-cutoff net displacements. 
+
+Latent-state neighbors have more similar measured organ function. To test directly whether proximity in forecast state reflects shared organ physiology rather than shared charting patterns, we analyzed MIMIC-IV test patients with complete SOFA assessments during follow-up. For each query assessment, we assembled a candidate pool of training patients matched on elapsed time since cutoff, historical timestamp count and total text length, and compared two sets of five nearest neighbors drawn from that same pool: one selected by Euclidean distance in the 256-dimensional latent space and a comparator selected by Euclidean distance on standardized pre-cutoff recording features (Appendix C). Summing absolute differences across all six measured SOFA components and averaging equally across patients, latent-state neighbors had a mean six-component SOFA distance of 6.159 versus 7.146 for recording-feature neighbors, a 13.8% reduction across the forecast horizon (paired patient-bootstrap 95% CI 12.3–15.3%; Figure 3g). Renal, liver and coagulation components showed the largest reductions, whereas the confidence interval for the neurologic component included zero. 
+
+5.3 Update frequency and forecast horizon Temporal grouping reduces dense update counts and batch time. Within the first 36 hours since admission, common-catalogue entries arrived at an average of 317.1 distinct timestamps per test ad-mission in eICU versus 13.2 in MIMIC-IV. Across the 14,527 eICU test admissions, temporally grouped assimilation of the full clinical history reduced the number of state-update times from 5,337,157 to 821,460 (84.6%) while preserving all intervention timestamps. In a controlled timing benchmark on identical eICU minibatches with the common inputs, temporal grouping reduced median iteration time across input 12 Preprint. preparation, forward pass and backpropagation on six GPUs from 29.46 to 25.80 seconds per minibatch (12.4%; Appendix A.2). 
+
+Physiological gains persist over longer horizons, whereas survival probability error degrades. Fore-casting to the 95th-percentile follow-up horizons (415 hours in MIMIC-IV and 494 hours in eICU) from the same 36-hour history, both HealthArc assimilation schemes maintained lower sMAE and sRMSE than all three physiological baselines in both cohorts (Appendix B). For mortality prediction under common inputs, temporally grouped HealthArc had lower concordance than TrajSurv in MIMIC-IV ( CU = 0.677 versus 0.712) and higher IBS than SurvLatent ODE in eICU (0.09248 versus 0.08863). At these extended horizons, all three HealthArc configurations had higher IBS than the cohort-level Kaplan–Meier reference, giving negative Brier skill scores (Table 7). Physiological forecasts from the initial 36-hour window thus remained stronger than all baselines over multi-week horizons, whereas survival probability error from the fixed 36-hour history exceeded the cohort Kaplan–Meier reference (Section 6). 
+
+## 6 Discussion 
+
+Longitudinal hospital records are irregular, sparse and heterogeneous, leading many conventional clinical time-series models to depend on fixed variable panels or explicit missingness handling. HealthArc addresses this mismatch through language-informed data assimilation: observations enter a shared natural-language embedding space and revise the continuous-time latent state through prediction residuals, so even a single measurement or bedside assessment can update the trajectory, and expanding from 61 common channels to the full structured MEDS history required no architectural changes. Across MIMIC-IV and eICU, this unified architecture outperformed task-specific physiological and survival baselines over the first week under matched inputs, supported cutoff-state discrimination of acute clinical deterioration, and delivered substantial additional mortality gains when broader structured context became available. A central interpretive question in longitudinal EHR modeling is whether learned representations track patient physiology or mainly mirror documentation intensity, since testing frequency and timing reflect clinical decisions (Hripcsak and Albers, 2013; Agniel et al., 2018). In MIMIC-IV, the two unsupervised whole-trajectory groups differed sharply in admission-level diagnosis codes for acute respiratory failure and shock as well as hospital survival, and complete SOFA measurements were concentrated in the higher-risk group. Two controlled analyses further examine these patterns after accounting for measured pre-cutoff recording features. First, the G2-to-G1 mortality association remained substantial after adjusting for pre-cutoff recording volume and timing (hazard ratio 4.11). Second, among patients matched on forecast time and pre-cutoff recording volume, latent-state neighbors had 13.8% smaller measured six-component SOFA differences than neighbors selected by recording features alone, indicating closer alignment in measured organ function (Figure 3g). Our cross-cohort evaluation also clarifies how data sparsity interacts with update granularity. With the common catalogue, eICU test admissions averaged about 24 times as many distinct recording times in the first 36 hours as MIMIC-IV test admissions. An individual laboratory variable can still go unmeasured for hours while other observations update the state. When charting is dense, temporally grouped assimilation offers a practical middle ground: it preserves chronological order and relative timestamps within one-hour windows and keeps intervention times exact, cutting eICU update counts by 84.6% and batch time by 12.4%. Accuracy trade-offs depended on both task and cohort, with grouping improving first-week eICU mortality concordance and MIMIC-IV physiological error, whereas timestamp-wise updates retained lower eICU physiological error and stronger MIMIC-IV mortality metrics. Several modeling boundaries define where these results hold and where further work is needed. Over multi-week horizons (415 h and 494 h), HealthArc’s IBS exceeded the cohort-level Kaplan–Meier reference (Table 7). Although post-cutoff measurements and outcomes supervise training, inference uses only the first 36 hours without subsequent assimilation. Intervening clinical events and treatment changes likely weaken the signal from that initial window, a hypothesis that rolling post-cutoff updates can test directly. Reported mortality risks also condition on a single posterior-mean initial state without Monte Carlo uncertainty propagation and treat live discharge as right censoring. Sampling from qψ(∆ | zc)
+
+at evaluation and modeling live discharge as a competing risk would enable uncertainty intervals and direct estimation of cumulative mortality incidence before discharge. Additional boundaries stem from data modalities and care settings. Our partition of observations and interventions relied on structured event-code prefixes from relational tables, as neither study cohort includes timestamped in-stay free-text progress notes. In prospective clinical deployments, however, narrative admission, nursing and daily progress notes arrive at intermediate timestamps throughout a hospital stay alongside structured measurements. Within such free-text entries, clinical observations and treatment plans often appear in the same sentence or paragraph, so extending HealthArc to prospective 13 Preprint. narrative streams will require either an upstream extraction step or a learned routing mechanism. Both evaluation cohorts also consist of inpatient admissions, leaving HealthArc’s behavior across sparser multi-year outpatient records to be tested. Together, these results show that pairing continuous-time latent dynamics with a shared clinical language interface supports accurate forecasting and clinically structured state estimation from sparse, heteroge-neous inpatient records without rigid input schemas. Extending this assimilation framework to rolling post-cutoff updates, narrative clinical text and longer-term care trajectories is a natural next step toward general continuous-time patient models. 
+
+## References 
+
+Irsyad Adam, Zekai Chen, David Laprade, Shaun Porwal, David Laub, Erik Reinertsen, Arda Pekis, and Kevin Brown. The Patient is not a Moving Document: A World Model Training Paradigm for Longitudinal EHR. arXiv preprint, 2026. URL https://arxiv.org/abs/2601.22128v1 . Version 1. Denis Agniel, Isaac S. Kohane, and Griffin M. Weber. Biases in electronic health record data due to processes within the healthcare system: retrospective observational study. BMJ , 361:k1479, 2018. doi: 10.1136/bmj.k1479. URL https://www.bmj.com/content/361/bmj.k1479 .Abdul Fatir Ansari, Alvin Heng, Andre Lim, and Harold Soh. Neural Continuous-Discrete State Space Models for Irregularly-Sampled Time Series. In Proceedings of the 40th International Conference on Machine Learning , volume 202 of Proceedings of Machine Learning Research , pages 926–951. PMLR, 2023. URL 
+
+https://proceedings.mlr.press/v202/ansari23a.html .Mahmoud Assran, Quentin Duval, Ishan Misra, Piotr Bojanowski, Pascal Vincent, Michael Rabbat, Yann LeCun, and Nicolas Ballas. Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , pages 15619–15629, 2023. URL https://openaccess.thecvf.com/content/CVPR2023/html/ Assran Self-Supervised Learning From Images With a Joint-Embedding Predictive Architecture CVPR 2023 paper.html .Aasthaa Bansal and Patrick J. Heagerty. A comparison of landmark methods and time-dependent ROC methods to evaluate the time-varying performance of prognostic markers for survival outcomes. 
+
+Diagnostic and Prognostic Research , 3:14, 2019. doi: 10.1186/s41512-019-0057-6. URL https://pmc.ncbi. nlm.nih.gov/articles/PMC6657082/ .Manuel Burger, Daphn´ e Chopard, Gregor Lichtner, Malte Londschien, Fedor Sergeev, Moritz Fuchs, Hugo Y` eche, Rita Kuznetsova, Martin Faltys, Eike Gerdes, Polina Leshetkina, Micha Christ, Moritz Schanz, Nora G ¨ obel, Peter B ¨ uhlmann, Elias Gr ¨ unewald, Felix Balzer, and Gunnar R¨ atsch. A Foundation Model for Intensive Care: Unlocking Generalization across Tasks and Domains at Scale. medRxiv preprint, 2026. URL https://www.medrxiv.org/content/10.1101/2025.07.25.25331635v2 . Version 2, posted 2 April 2026. Payal Chandak, Gregory Kondas, Isaac Kohane, and Matthew McDermott. EveryQuery: Zero-Shot Clinical Prediction via Task-Conditioned Pretraining over Electronic Health Records. arXiv preprint, 2026. URL https://arxiv.org/abs/2603.07900v1 . Version 1. Zhengping Che, Sanjay Purushotham, Kyunghyun Cho, David Sontag, and Yan Liu. Recurrent Neural Networks for Multivariate Time Series with Missing Values. Scientific Reports , 8:6085, 2018. doi: 10.1038/s41598-018-24271-9. URL https://www.nature.com/articles/s41598-018-24271-9 .Li-Fang Cheng, Bianca Dumitrascu, Gregory Darnell, Corey Chivers, Michael Draugelis, Kai Li, and Barbara E. Engelhardt. Sparse multi-output Gaussian processes for online medical time series prediction. 
+
+BMC Medical Informatics and Decision Making , 20:152, 2020. doi: 10.1186/s12911-020-1069-4. URL 
+
+https://doi.org/10.1186/s12911-020-1069-4 .Edward De Brouwer, Jaak Simm, Adam Arany, and Yves Moreau. GRU-ODE-Bayes: Contin-uous Modeling of Sporadically-Observed Time Series. In Advances in Neural Information Pro-cessing Systems , volume 32, 2019. URL https://papers.nips.cc/paper files/paper/2019/hash/ 455cb2657aaa59e32fad80cb0b65b9dc-Abstract.html .Charles Gadd, Krishna Gokhale, Aditya Acharya, Jennifer Cooper, Francesca Crowe, Leah Fitzsimmons, Thomas Jackson, Krishnarajah Nirantharakumar, Christopher Yau, and The OPTIMAL Consortium. SurvivEHR: a competing risks, time-to-event foundation model for multiple long-term conditions from primary care electronic health records. npj Digital Medicine , 9:546, 2026. doi: 10.1038/s41746-026-02709-z. URL https://doi.org/10.1038/s41746-026-02709-z .14 Preprint. Hrayr Harutyunyan, Hrant Khachatrian, David C. Kale, Greg Ver Steeg, and Aram Galstyan. Multitask learning and benchmarking with clinical time series data. Scientific Data , 6:96, 2019. doi: 10.1038/ s41597-019-0103-9. URL https://www.nature.com/articles/s41597-019-0103-9 .Stefan Hegselmann, Georg von Arnim, Tillmann Rheude, Noel Kronenberg, David Sontag, Gerhard Hindricks, Roland Eils, and Benjamin Wild. Large language models are powerful electronic health record encoders. npj Digital Medicine , 9:530, 2026. doi: 10.1038/s41746-026-02915-9. URL https: //doi.org/10.1038/s41746-026-02915-9 .George Hripcsak and David J. Albers. Next-generation phenotyping of electronic health records. Journal of the American Medical Informatics Association , 20(1):117–121, 2013. doi: 10.1136/amiajnl-2012-001145. URL https://academic.oup.com/jamia/article/20/1/117/2909152 .Edward J. Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang, and Weizhu Chen. LoRA: Low-Rank Adaptation of Large Language Models. In International Conference on Learning Representations , 2022. URL https://openreview.net/forum?id=nZeVKeeFYf9 .Zilin Jing, Vincent Jeanselme, Yuta Kobayashi, Simon A. Lee, Chao Pang, Aparajita Kashyap, Yanwei Li, Xinzhuo Jiang, and Shalmali Joshi. One Loss to Rule Them All: Marked Time-to-Event for Structured EHR Foundation Models. arXiv preprint, 2026. URL https://arxiv.org/abs/2602.00541v2 . Version 2. Alistair Johnson, Lucas Bulgarelli, Tom Pollard, Brian Gow, Benjamin Moody, Steven Horng, Leo Anthony Celi, and Roger Mark. MIMIC-IV. PhysioNet, 2024. URL https://physionet.org/content/mimiciv/3. 1/ . Version 3.1. Alistair E. W. Johnson, Lucas Bulgarelli, Lu Shen, Alvin Gayles, Ayad Shammout, Steven Horng, Tom J. Pollard, Sicheng Hao, Benjamin Moody, Brian Gow, Li wei H. Lehman, Leo A. Celi, and Roger G. Mark. MIMIC-IV, a freely accessible electronic health record dataset. Scientific Data , 10(1):1, 2023. doi: 10.1038/s41597-022-01899-x. URL https://doi.org/10.1038/s41597-022-01899-x .Ankitkumar Joshi and Milos Hauskrecht. Still Competitive: Revisiting Recurrent Models for Irregular Time Series Prediction. Transactions on Machine Learning Research , 2026. ISSN 2835-8856. URL https: //openreview.net/forum?id=YLoZA77QzR .R. E. Kalman. A New Approach to Linear Filtering and Prediction Problems. Journal of Basic Engineering ,82(1):35–45, 1960. doi: 10.1115/1.3662552. URL https://doi.org/10.1115/1.3662552 .Bong Gyun Kang, Junyong Ahn, Hyeongrok Han, and Sungroh Yoon. Time-Conditioned Foreseeing: An EHR-Specific Foundation Model for Irregular Dynamics and Calendrical Time. In Proceedings of the 43rd International Conference on Machine Learning , volume 306 of Proceedings of Machine Learning Research ,pages 55284–55320. PMLR, 2026. URL https://proceedings.mlr.press/v306/kang26a.html .Swaraj Khadanga, Karan Aggarwal, Shafiq Joty, and Jaideep Srivastava. Using Clinical Notes with Time Series Data for ICU Management. In Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing and the 9th International Joint Conference on Natural Language Processing (EMNLP-IJCNLP) , pages 6432–6437. Association for Computational Linguistics, 2019. doi: 10.18653/ v1/D19-1678. URL https://aclanthology.org/D19-1678/ .Patrick Kidger, James Morrill, James Foster, and Terry Lyons. Neural Controlled Differen-tial Equations for Irregular Time Series. In Advances in Neural Information Processing Systems ,volume 33, pages 6696–6707, 2020. URL https://proceedings.neurips.cc/paper/2020/hash/ 4a5876b450b45371f6cfe5047ac8cd45-Abstract.html .Zeljko Kraljevic, Dan Bean, Anthony Shek, Rebecca Bendayan, Harry Hemingway, Joshua Au Yeung, Alexander Deng, Alfred Balston, Jack Ross, Esther Idowu, James T. Teo, and Richard J. B. Dobson. Foresight—a generative pretrained transformer for modelling of patient timelines using electronic health records: a retrospective modelling study. The Lancet Digital Health , 6(4):e281–e290, 2024. doi: 10.1016/S2589-7500(24)00025-6. URL https://doi.org/10.1016/S2589-7500(24)00025-6 .Changhee Lee, Jinsung Yoon, and Mihaela van der Schaar. Dynamic-DeepHit: A Deep Learning Approach for Dynamic Survival Analysis With Competing Risks Based on Longitudinal Data. IEEE Transactions on Biomedical Engineering , 67(1):122–133, 2020. doi: 10.1109/TBME.2019.2909027. URL https://doi. org/10.1109/TBME.2019.2909027 .15 Preprint. Xvyuan Liu, Xiangfei Qiu, Hanyin Cheng, Xingjian Wu, Chenjuan Guo, Bin Yang, and Jilin Hu. ASTGI: Adaptive Spatio-Temporal Graph Interactions for Irregular Multivari-ate Time Series Forecasting. In International Conference on Learning Representations , pages 23940–23958, 2026a. URL https://proceedings.iclr.cc/paper files/paper/2026/hash/ 28d38c036365420f61ce03300418e44a-Abstract-Conference.html .Xvyuan Liu, Xiangfei Qiu, Xingjian Wu, Zhengyu Li, Chenjuan Guo, Jilin Hu, and Bin Yang. Rethinking Irregular Time Series Forecasting: A Simple Yet Effective Baseline. Proceedings of the AAAI Conference on Artificial Intelligence , 40(28):23873–23881, 2026b. doi: 10.1609/aaai.v40i28.39563. URL https://doi. org/10.1609/aaai.v40i28.39563 .Fan Ma, Yuntian Liu, Xiang Lan, Weipeng Zhou, Jun Ni, Mauro Giuffr` e, Lingfei Qian, Xueqing Peng, Yujia Zhou, Ruey-Ling Weng, Huan He, Lu Li, Qingyu Chen, Andrew Loza, Laila Rasmy, Degui Zhi, Yuan Lu, Chenjie Zeng, Joshua C. Denny, Lee Schwamm, Daniella Meeker, Lucila Ohno-Machado, Yong Chen, and Hua Xu. Foundation Models to Unlock Real-World Evidence from Nationwide Medical Claims. arXiv preprint, 2026. URL https://arxiv.org/abs/2605.02740v1 . Version 1. Nikita Makarov, Maria Bordukova, Papichaya Quengdaeng, Daniel Garger, Raul Rodriguez-Esteban, Fabian Schmich, and Michael P. Menden. Large language models forecast patient health trajectories enabling digital twins. npj Digital Medicine , 8:588, 2025. doi: 10.1038/s41746-025-02004-3. URL 
+
+https://doi.org/10.1038/s41746-025-02004-3 .Matthew B. A. McDermott, Ethan Steinberg, Jason A. Fries, Robin P. van de Water, Chao Pang, Patrick Rockenschaub, Pawel Renc, Jungwoo Oh, Kamil ˙ e Stankeviˇ ci ¯ ut ˙ e, Justin Xu, Tom J. Pollard, Nassim Oufattole, Michael Wornow, Teya S. Bergamaschi, Hyewon Jeong, Simon A. Lee, Vincent Jeanselme, Kiril V. Klein, Mikkel Odgaard, Maria E. Montgomery, Arkadiusz Sitek, Mads Nielsen, Jeffrey N. Chiang, Noa Dagan, Isaac Kohane, Shalmali Joshi, Edward Choi, and Nigam H. Shah. MEDS— An Emerging Data Standard and Ecosystem for Health AI Research. NEJM AI , 3(6), 2026. doi: 10.1056/AIra2501253. URL https://doi.org/10.1056/AIra2501253 .Leland McInnes, John Healy, and James Melville. UMAP: Uniform Manifold Approximation and Projection for Dimension Reduction. arXiv preprint, 2018. URL https://arxiv.org/abs/1802.03426v3 .First posted in 2018, version 3 revised 18 September 2020. Ulla B. Mogensen, Hemant Ishwaran, and Thomas A. Gerds. Evaluating Random Forests for Survival Analysis Using Prediction Error Curves. Journal of Statistical Software , 50(11):1–23, 2012. doi: 10.18637/ jss.v050.i11. URL https://www.jstatsoft.org/article/view/v050i11 .Intae Moon, Stefan Groha, and Alexander Gusev. SurvLatent ODE: A Neural ODE based time-to-event model with competing risks for longitudinal data improves cancer-associated Venous Thromboembolism (VTE) prediction. In Proceedings of the 7th Machine Learning for Healthcare Con-ference , volume 182 of Proceedings of Machine Learning Research , pages 800–827. PMLR, 2022. URL 
+
+https://proceedings.mlr.press/v182/moon22a.html .Franc ¸ois Petitjean, Alain Ketterlin, and Pierre Ganc ¸arski. A global averaging method for dynamic time warping, with applications to clustering. Pattern Recognition , 44(3):678–693, 2011. doi: 10.1016/j.patcog. 2010.09.013. URL https://doi.org/10.1016/j.patcog.2010.09.013 .Tom Pollard, Alistair Johnson, Jesse Raffa, Leo Anthony Celi, Omar Badawi, and Roger Mark. eICU Collaborative Research Database. PhysioNet, 2019. URL https://physionet.org/content/eicu-crd/ 2.0/ . Version 2.0. Tom Pollard, Benjamin E. Moody, Li wei H. Lehman, Brian J. Gow, Chrystinne Fernandes, Chen Xie, Alistair Johnson, Roger G. Mark, and Thomas Heldt. PhysioNet as a global platform for biomedical research. Nature Health , 1(8):792–795, 2026. doi: 10.1038/s44360-026-00096-z. URL https://doi.org/ 10.1038/s44360-026-00096-z .Tom J. Pollard, Alistair E. W. Johnson, Jesse D. Raffa, Leo A. Celi, Roger G. Mark, and Omar Badawi. The eICU Collaborative Research Database, a freely available multi-center database for critical care research. Scientific Data , 5:180178, 2018. doi: 10.1038/sdata.2018.178. URL https://www.nature.com/ articles/sdata2018178 .Alvin Rajkomar, Eyal Oren, Kai Chen, Andrew M. Dai, Nissan Hajaj, Michaela Hardt, Peter J. Liu, Xiaobing Liu, Jake Marcus, Mimi Sun, Patrik Sundberg, Hector Yee, Kun Zhang, Yi Zhang, Gerardo Flores, Gavin E. Duggan, Jamie Irvine, Quoc Le, Kurt Litsch, Alexander Mossin, Justin Tansuwan, De Wang, James Wexler, Jimbo Wilson, Dana Ludwig, Samuel L. Volchenboum, Katherine Chou, Michael Pearson, Srinivasan Madabushi, Nigam H. Shah, Atul J. Butte, Michael D. Howell, Claire 16 Preprint. Cui, Greg S. Corrado, and Jeffrey Dean. Scalable and accurate deep learning with electronic health records. npj Digital Medicine , 1:18, 2018. doi: 10.1038/s41746-018-0029-1. URL https://www.nature. com/articles/s41746-018-0029-1 .Pawel Renc, Yugang Jia, Anthony E. Samir, Jaroslaw Was, Quanzheng Li, David W. Bates, and Arkadiusz Sitek. Zero shot health trajectory prediction using transformer. npj Digital Medicine , 7:256, 2024. doi: 10.1038/s41746-024-01235-0. URL https://doi.org/10.1038/s41746-024-01235-0 .Yulia Rubanova, Ricky T. Q. Chen, and David K. Duvenaud. Latent Ordinary Differ-ential Equations for Irregularly-Sampled Time Series. In Advances in Neural Informa-tion Processing Systems , volume 32, 2019. URL https://papers.nips.cc/paper/2019/hash/ 42a6845a557bef704ad8ac9cb4461d43-Abstract.html .Artem Shmatko, Alexander Wolfgang Jung, Kumar Gaurav, Søren Brunak, Laust Hvas Mortensen, Ewan Birney, Tom Fitzgerald, and Moritz Gerstung. Learning the natural history of human disease with generative transformers. Nature , 647:248–256, 2025. doi: 10.1038/s41586-025-09529-3. URL 
+
+https://doi.org/10.1038/s41586-025-09529-3 .Ethan Steinberg, Jason Alan Fries, Yizhe Xu, and Nigam H. Shah. MOTOR: A Time-to-Event Foundation Model for Structured Medical Records. In International Conference on Learning Representations , 2024. URL https://openreview.net/forum?id=NialiwI2V6 .Wen Sun, Arun Venkatraman, Byron Boots, and J. Andrew Bagnell. Learning to Filter with Predictive State Inference Machines. In Proceedings of the 33rd International Conference on Machine Learning , volume 48 of Proceedings of Machine Learning Research , pages 1197–1205. PMLR, 2016. URL https://proceedings. mlr.press/v48/sun16.html .Weijing Tang, Jiaqi Ma, Qiaozhu Mei, and Ji Zhu. SODEN: A Scalable Continuous-Time Survival Model through Ordinary Differential Equation Networks. Journal of Machine Learning Research , 23(34):1–29, 2022. URL https://jmlr.org/papers/v23/20-900.html .Hajime Uno, Tianxi Cai, Michael J. Pencina, Ralph B. D’Agostino, and L. J. Wei. On the C-statistics for evaluating overall adequacy of risk prediction procedures with censored survival data. Statistics in Medicine , 30(10):1105–1117, 2011. doi: 10.1002/sim.4154. URL https://doi.org/10.1002/sim.4154 .J.-L. Vincent, R. Moreno, J. Takala, S. Willatts, A. De Mendonc ¸a, H. Bruining, C. K. Reinhart, P. M. Suter, and L. G. Thijs. The SOFA (Sepsis-related Organ Failure Assessment) score to describe organ dysfunction/failure. Intensive Care Medicine , 22:707–710, 1996. doi: 10.1007/BF01709751. URL https: //doi.org/10.1007/BF01709751 .Zirui Wang, Odin Zhang, Jiaqi Wang, Yijia Jiang, Zijian Carl Ma, Minghao Guo, Saleem Al Dajani, Alec Eames, Alibek Moldakozhayev, Jesse R. Poganik, Mahdi Moqri, Dane Gobel, Ranran Zhai, Alina Isakova, Yingcheng Wu, Zhenfei Yin, Le Cong, Hannele Ruohola-Baker, James Zou, Michael P. Snyder, Vadim N. Gladyshev, Tony Wyss-Coray, and Kejun Ying. A world model simulates the latent dynamics of human health. medRxiv preprint, 2026. URL https://www.medrxiv.org/content/10.64898/2026. 09.19.26363460v2 . Version 2, posted 24 September 2026. Yixuan Yang, Mehak Arora, Ryan Zhang, Baraa Abed, Junseob Kim, Tilendra Choudhary, Md Hassanuz-zaman, Kevin Zhu, Ayman Ali, Chengkun Yang, Alasdair Edward Gent, Victor Moas, and Rishikesan Kamaleswaran. Clin-JEPA: A Multi-Phase Co-Training Framework for Joint-Embedding Predictive Pre-training on EHR Patient Trajectories. arXiv preprint, 2026. URL https://arxiv.org/abs/2605.10840v5 .Version 5. Sihang Zeng, Lucas Jing Liu, Jun Wen, Meliha Yetisgen, Ruth Etzioni, and Gang Luo. TrajSurv: Learning Continuous Latent Trajectories from Electronic Health Records for Trustworthy Survival Prediction. In 
+
+Proceedings of the 10th Machine Learning for Healthcare Conference , volume 298 of Proceedings of Machine Learning Research . PMLR, 2025. URL https://proceedings.mlr.press/v298/zeng25a.html .Andrew Zhang, Tong Ding, Sophia J. Wagner, Caiwei Tian, Ming Y. Lu, Rowland Pettit, Joshua E. Lewis, Alexandre Misrahi, Dandan Mo, Long Phi Le, and Faisal Mahmood. A multimodal and temporal foundation model for virtual patient representations at healthcare system scale. arXiv preprint, 2026. URL https://arxiv.org/abs/2604.18570v2 . Version 2. Yanzhao Zhang, Mingxin Li, Dingkun Long, Xin Zhang, Huan Lin, Baosong Yang, Pengjun Xie, An Yang, Dayiheng Liu, Junyang Lin, Fei Huang, and Jingren Zhou. Qwen3 Embedding: Advancing Text Embedding and Reranking Through Foundation Models. arXiv preprint, 2025. URL https://arxiv. org/abs/2506.05176v3 . Version 3. 17 Preprint. 
+
+## A Model and training details 
+
+Language encoding, event routing and temporal grouping. We kept the base weights of Qwen3-Embedding-4B (Zhang et al., 2025) frozen and applied low-rank adaptation (LoRA) (Hu et al., 2022) with rank 8 in the query, key, value and output attention projections. For structured MEDS records in both MIMIC-IV and eICU, entries from medication, pharmacy, infusion, procedure and treatment tables whose event codes begin with MEDICATION// , MEDICATION END// , INFUSION , TREATMENT// , PROCEDURE// or 
+
+HCPCS// are routed to the intervention stream Ai. All other timestamped clinical entries are routed to the observation stream Oi. In the full clinical history configuration, static baseline entries (untimestamped demographic attributes and eligible MEDS BIRTH records) are serialized and encoded via Eη . The static projection input estat ∈ R2de concatenates pooled static observation and static intervention embeddings (zero-filled when absent) and is mapped by a two-layer multilayer perceptron (MLP) Pstat to the 192-dimensional static context ξ. Under the common 61-channel catalogue, only matched timestamped clinical channels are retained and both static branches receive zero embeddings, so the same MLP outputs a shared default static context. When serialized observations at a single timestamp exceed the character limit per segment, we split them at event boundaries and pool the normalized segment embeddings with weights proportional to their token counts. For temporally grouped assimilation, we set the maximum group span to one hour, grouping consecutive observation-only timestamps as long as the elapsed time from the group’s first timestamp stays within this limit and the serialized text fits within the encoder’s context window, with each entry carrying its time offset relative to the group’s final timestamp. Any timestamp containing an intervention closes the preceding group and is processed at its exact recorded time together with any simultaneous observations. 
+
+Dynamics and training. The latent state z(t) has dimension dz = 256, the intervention control ui has dimension du = 192, and the static context ξ has dimension dξ = 192. The predictor Gω, static projection 
+
+Pstat , state initializer Pinit , intervention projection Pa and state-correction network Fϕ are implemented as MLPs with SiLU activations. In Equation (7), LN a and LN z are Layer Normalization layers with learned elementwise scale and bias, whereas LN 0 in Section 3.3 is parameter-free Layer Normalization. The multiplicative gate tanh (Wϕri) uses a bias-free linear projection Wϕ of the prediction residual ri. Each continuous-time interval ending at an update, cutoff or query time is integrated using equal fourth-order Runge–Kutta (RK4) steps of at most one hour. Both the historical embedding loss Lhist and physiological loss Lphys use the smooth L1 (Huber) penalty ρ with a transition threshold of 1. In Equation (15), we set 
+
+λmort = 1, λkin = 10 −3, λhist = 0.1 and βcut = 10 −2, with an isotropic cutoff prior standard deviation 
+
+σ0 = 0.1 per coordinate. Each model was trained for one epoch with AdamW. The mortality likelihood used exact observed death or censoring times, and reported survival probabilities were evaluated without post-hoc calibration. 
+
+Physiological prediction head. For each physiological variable, the 1st and 99th percentiles of the train-ing measurements define clipping bounds. Future training targets and the last pre-cutoff measurement 
+
+bv in Equation (12) are clipped to these bounds and standardized using the mean and standard deviation of the clipped training values. 
+
+A.1 Baseline input representations 
+
+Pre-cutoff clinical information from the common catalogue was formatted according to each baseline architecture. APN, ASTGI and GRUwE received irregular numerical values, observation masks and timestamps, retaining repeated measurements as separate sparse observations. SurvLatent ODE used hourly aggregation. Dynamic-DeepHit and SurvLatent ODE were adapted to the single in-hospital death endpoint using their respective discrete-time and latent-ODE survival parameterizations. TrajSurv received pre-cutoff SOFA scores for its auxiliary contrastive supervision. 
+
+Common input catalogue. We selected 41 physiological variables with comparable definitions and units across both MIMIC-IV and eICU, spanning vital signs, serum chemistries, liver tests, blood counts and coagulation panels, together with 20 intervention channels covering hemodynamic support, se-dation/analgesia, other major ICU medications, ventilatory support and renal replacement therapy (Table 4). Every baseline and common-input HealthArc model received the same 61 clinical variables in its respective input format. 
+
+A.2 Scoring and statistical reporting 
+
+The longer forecast horizons were derived from training follow-up durations. In MIMIC-IV, the 95th percentile of remaining stay after the 36-hour cutoff among eligible training admissions was 414.49 hours. 18 Preprint. Table 4: Physiological targets and intervention inputs in the common catalogue.          
+
+> Clinical group Channels
+> Physiological measurements (41)
+> Vital signs Heart rate, respiratory rate, oxygen saturation, systolic and diastolic blood pres-sure Chemistry Glucose, creatinine, blood urea nitrogen, sodium, potassium, chloride, bicarbonate (or total CO 2), anion gap, total calcium, magnesium, phosphate, lactate Proteins and liver tests Albumin, total protein, total and direct bilirubin, aspartate aminotransferase, alanine aminotransferase, alkaline phosphatase Blood counts and red cell in-dices Hemoglobin, hematocrit, platelet count, white and red blood cell counts, mean cor-puscular hemoglobin, mean corpuscular volume, mean corpuscular hemoglobin concentration, red cell distribution width Differential counts Neutrophils, lymphocytes, monocytes, eosinophils and basophils, each as a per-centage of white blood cells Coagulation Prothrombin time, partial thromboplastin time, fibrinogen
+> Intervention families (20)
+> Hemodynamic support Norepinephrine, epinephrine, phenylephrine, vasopressin, dopamine, dobu-tamine, milrinone Sedation and analgesia Propofol, fentanyl, midazolam, dexmedetomidine Other medications Insulin, furosemide, heparin, vancomycin, piperacillin/tazobactam Respiratory and renal sup-port Invasive or unspecified mechanical ventilation, noninvasive ventilation, hemodial-ysis, continuous renal replacement therapy
+
+In eICU, the 95th percentile of total stay among source training admissions was 529.69 hours, or 493.69 hours after subtracting the 36-hour history. Rounding up gave 415 and 494 hours, respectively. For the computation benchmark, we processed the same four minibatches (180 eICU admissions in total) under each assimilation scheme. Each minibatch was executed three times across six GPUs with identical model initialization and no optimizer updates, timing input preparation, forward propagation and backpropagation. We report the median across the 12 iteration times per scheme, recording the slowest GPU on each iteration. For mortality scoring, predicted risks were evaluated on the grid {6, 12, 24, 36, 48, 72, 96, 120, 144, 168 }
+
+hours since cutoff, appending the terminal 415-hour or 494-hour time point for longer horizons. Cumula-tive/dynamic AUC was trapezoidally averaged from 6 hours to H. IBS was integrated from τ = 0 with BS (0) = 0. Long-horizon integration retained the first-week grid and added a single trapezoid between 168 hours and the final query time. 
+
+## B Longer-horizon results 
+
+Tables 5 and 6 report forecasts to 415 hours in MIMIC-IV and 494 hours in eICU from the same 36-hour pre-cutoff history. Both HealthArc assimilation schemes maintained lower sMAE and sRMSE than all three physiological baselines in both cohorts, with timestamp-wise updates attaining the lowest physiological errors among common-input models. For mortality prediction under common inputs, TrajSurv achieved higher concordance and AUC in MIMIC-IV while Dynamic-DeepHit achieved the lowest IBS, and SurvLatent ODE achieved the lowest IBS in eICU. Expanding input access to the full structured clinical history improved concordance, AUC and IBS for temporally grouped HealthArc in both cohorts. Table 7 reports the corresponding integrated Brier skill scores (BSS = 1 − IBS/IBS KM )relative to the training-cohort Kaplan–Meier reference. 
+
+## C Representation and trajectory analyses 
+
+C.1 Analysis units and source cohorts 
+
+The trajectory analyses in Figure 3 used the MIMIC-IV model, while the clinical event classifiers in Figure 2 used each cohort’s own model. All models in these analyses were trained with timestamp-wise assimilation and the common 61-channel catalogue. Event classifiers took the deterministic cutoff state zc
+
+as input, and forecast trajectories started from the posterior mean zpred (0) = zc + μ∆(zc) (Equation (11)). Within MIMIC-IV, the whole-path analysis (Figure 3a–d) required recorded observations at least 24 hours before the cutoff and at least two pre-cutoff updates, yielding 64,505 training, 16,169 validation and 19 Preprint. Table 5: MIMIC-IV forecasts to 415 hours after the 36-hour cutoff. Physiological entries include 95% bootstrap confidence intervals. Bold identifies the best point estimate under the common input catalogue. A dash denotes a task not evaluated. 
+
+Model sMAE ↓ sRMSE ↓ CH ↑ CU ↑ AUC ↑ IBS ↓
+
+APN 0.435 [0.433, 0.438] 0.492 [0.489, 0.494] — — — —ASTGI 0.443 [0.440, 0.445] 0.497 [0.495, 0.500] — — — —GRUwE 0.457 [0.455, 0.460] 0.513 [0.510, 0.515] — — — —Dynamic-DeepHit — — 0.819 0.700 0.753 0.03968 
+
+SurvLatent ODE — — 0.767 0.653 0.717 0.03971 TrajSurv — — 0.835 0.712 0.769 0.04342 
+
+HealthArc, common input catalogue 
+
+Timestamp-wise 0.415 
+
+[0.412, 0.417] 
+
+0.471 
+
+[0.469, 0.474] 0.783 0.659 0.734 0.04083 Temporally grouped 0.416 [0.414, 0.419] 0.472 [0.469, 0.475] 0.820 0.677 0.754 0.04093 
+
+HealthArc, full clinical history 
+
+Temporally grouped 0.413 [0.410, 0.415] 0.469 [0.466, 0.472] 0.841 0.687 0.774 0.04029 
+
+Table 6: eICU forecasts to 494 hours after the 36-hour cutoff. Physiological entries include 95% bootstrap confidence intervals. Bold marks the best common-input scores, including ties at the reported precision. A dash denotes a task not evaluated. 
+
+Model sMAE ↓ sRMSE ↓ CH ↑ CU ↑ AUC ↑ IBS ↓
+
+APN 0.512 [0.510, 0.515] 0.573 [0.570, 0.576] — — — —ASTGI 0.556 [0.553, 0.558] 0.615 [0.612, 0.618] — — — —GRUwE 0.651 [0.648, 0.654] 0.710 [0.707, 0.713] — — — —Dynamic-DeepHit — — 0.680 0.614 0.618 0.09446 SurvLatent ODE — — 0.596 0.563 0.583 0.08863 
+
+TrajSurv — — 0.599 0.540 0.573 0.10680 
+
+HealthArc, common input catalogue 
+
+Timestamp-wise 0.489 
+
+[0.487, 0.492] 0.551 
+
+[0.548, 0.555] 0.704 0.618 0.641 0.09846 Temporally grouped 0.492 [0.489, 0.495] 0.554 [0.551, 0.558] 0.711 0.618 0.668 0.09248 
+
+HealthArc, full clinical history 
+
+Temporally grouped 0.493 [0.490, 0.496] 0.555 [0.551, 0.558] 0.798 0.683 0.724 0.09186 
+
+Table 7: Integrated Brier skill relative to the training-set Kaplan–Meier reference, BSS = 1 − IBS/IBS KM .Positive values indicate lower probability error than this reference. The reference IBS was 0.01350 and 0.04019 at 168 and 415 hours in MIMIC-IV, and 0.03386 and 0.08899 at 168 and 494 hours in eICU. 
+
+Model MIMIC 168h MIMIC 415h eICU 168h eICU 494h Dynamic-DeepHit 0.022 0.013 0.015 -0.061 SurvLatent ODE 0.026 0.012 0.002 0.004 TrajSurv 0.022 -0.080 -0.049 -0.200 
+
+HealthArc, common input catalogue 
+
+Timestamp-wise 0.058 -0.016 0.064 -0.106 Temporally grouped 0.040 -0.018 0.040 -0.039 
+
+HealthArc, full clinical history 
+
+Temporally grouped 0.115 -0.002 0.097 -0.032 
+
+20 Preprint. 10,267 test patients. States were evaluated every three hours from 24 hours before the cutoff through 168 hours after it. For each historical query time, we propagated the most recent updated state to that query time under its active intervention control and applied the learned posterior-mean offset z 7 → z + μ∆(z),placing historical and forecast states in a shared coordinate frame that joins continuously at zpred (0).We fitted two reference trajectories to the training paths via DTW and DTW barycenter averaging (Petitjean et al., 2011) in the original 256-dimensional latent space, aligning the pre-cutoff and post-cutoff segments separately at the cutoff. For visualization, UMAP (McInnes et al., 2018) embedded whole trajectories by DTW distance and individual states by their principal components. Local flow arrows summarize adjacent state transitions in regions where independent patient half-samples agreed on direction. 
+
+C.2 Clinical descriptions and prognostic association 
+
+SOFA scores followed the six-component system (Vincent et al., 1996) evaluated in rolling 24-hour windows. Complete six-component scores were available for 828 MIMIC-IV test patients (126 of 7,228 in G1 and 702 of 3,039 in G2), contributing 39,629 assessment states to Figure 3b. Panel (c) tracks six physiological abnormality curves (glucose, bicarbonate, respiratory rate, heart rate, sodium and potassium). Within each 12-hour window, we computed the fraction of abnormal measurements per assessed patient and averaged equally across patients, omitting windows with fewer than 20 assessed patients and computing pointwise 95% confidence bands by patient bootstrap. The primary survival analysis included 10,264 eligible patients with valid follow-up. We computed 95% confidence bands for Kaplan–Meier estimates using Greenwood standard errors, compared groups with the log-rank test, and estimated the age- and sex-adjusted hazard ratio using a Cox proportional hazards model. In a sensitivity analysis among patients with complete values for all four pre-cutoff recording features, we additionally adjusted the Cox model for pre-cutoff timestamp count, total recorded text length, time since the last observation and median inter-observation gap. From the 17,369 unique patients in the MIMIC-IV test split, we matched each eligible patient who died in hospital (with valid pre-death evaluation and recording coverage) to one control of the same sex and within five years of age with no recorded in-hospital death during the first post-cutoff week and with both clinical records and mortality follow-up extending to the case’s death time, using each control at most once, yielding 245 matched pairs. At the last forecast evaluation time before each death, we compared case and control states at the identical elapsed time since cutoff. Panel (e) applies a common kernel bandwidth to both projected densities across all 245 pairs, and panel (f) summarizes the direction cosine and norm ratio of paired displacements zpred (τ) − zpred (0) in the original 256-dimensional latent space across the 244 pairs with τ > 0 (excluding one pair whose pre-death evaluation fell at τ = 0). 
+
+C.3 Organ-state neighborhood analysis 
+
+Of the 828 test patients with complete SOFA assessments in panel (b), 657 had forecast assessments with eligible training neighbors for panel (g), yielding 29,213 eligible query assessments matched against 3,800 training reference patients. For each query assessment, we identified eligible training patients who had a complete SOFA assessment within one hour of the query’s elapsed time since cutoff (using each training patient’s single assessment closest in time) and who had similar pre-cutoff recording volume. Specifically, letting n denote pre-cutoff timestamp count and L denote total serialized text length, a training patient was matched to the query patient if both (ncand + 1)/(nquery + 1) and (Lcand + 1)/(Lquery + 1) lay between 1/2 and 2, adding 1 to avoid division by zero. Among queries with at least ten eligible candidates, we selected the five nearest neighbors by Euclidean distance in the original 256-dimensional latent space. As a comparator, we selected five neighbors from the same candidate pool using Euclidean distance on recording features standardized using training statistics (timestamp count, text length, time since last observation and median observation gap) together with their missingness indicators. Measured SOFA scores were held out during neighbor selection and used solely to evaluate clinical similarity afterward. For each query, we summed absolute differences across all six SOFA components, averaged over the five selected neighbors, averaged within six-hour windows and then averaged within each patient so that every patient contributed equal weight. Paired 95% intervals used 2,000 patient-bootstrap resamples. Across eight sensitivity analyses varying the primary matching protocol (time tolerance ±0.5 h or ±3 h; recording-volume ratio bound 1.25 or 4, or matching on forecast time alone; k = 1 or k = 10 neighbors; or cosine instead of Euclidean latent distance), latent-state neighbors reduced six-component SOFA distance relative to recording-feature neighbors by 13.1% to 15.5%. 21 Preprint. Table 8: Clinical event classification from the cutoff state zc of HealthArc with timestamp-wise assimilation. Brackets give pointwise 95% bootstrap confidence intervals.                                    
+
+> Dataset Task Test admissions Positive AUROC [95% CI] AP [95% CI] MIMIC-IV Circulatory failure (8h) 1,727 79 0.875 [0.836, 0.911] 0.393 [0.286, 0.500] MIMIC-IV Severe respiratory failure (24h) 727 86 0.663 [0.595, 0.721] 0.245 [0.178, 0.337] MIMIC-IV Measured hyperglycemia (8h) 4,625 416 0.797 [0.772, 0.822] 0.329 [0.288, 0.375] eICU Circulatory failure (8h) 2,629 138 0.837 [0.797, 0.872] 0.307 [0.242, 0.391] eICU Severe respiratory failure (24h) 1,666 251 0.663 [0.629, 0.696] 0.264 [0.225, 0.317] eICU Measured hyperglycemia (8h) 7,340 1,039 0.684 [0.666, 0.701] 0.296 [0.270, 0.322]
+
+C.4 Clinical event classification 
+
+We adapted three acute clinical event tasks from ICareFM (Burger et al., 2026): circulatory failure (positive when mean arterial pressure < 65 mmHg and lactate > 2 mmol/L within 8 hours; confirmed negative when mean arterial pressure > 65 mmHg and lactate < 2 mmol/L), severe respiratory failure (positive when measured arterial oxygen partial pressure to inspired oxygen fraction ratio, PaO 2/FiO 2 <
+
+100 mmHg within 24 hours; confirmed negative when > 100 mmHg) and measured hyperglycemia (positive when glucose > 180 mg/dL within 8 hours; confirmed negative when < 180 mg/dL). Patients already meeting the positive criterion at cutoff were excluded, while those without a cutoff assessment were retained. Within each evaluation window, an admission was labeled positive if any assessment prior to censoring met the positive criterion, negative if no positive assessment occurred and at least one assessment met the confirmed negative criterion, and unlabeled otherwise (including boundary equality or partial-component states). For each task, we fitted an L2-regularized logistic classifier to the deterministic cutoff state zc using fivefold cross-validation grouped by patient, with imputation and feature scaling fitted strictly inside each training fold. Pointwise 95% confidence intervals for AUROC and AP used 500 patient-bootstrap resamples. 22

@@ -1,0 +1,2539 @@
+Title: ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences
+
+URL Source: https://arxiv.org/pdf/2612.05255v1
+
+Published Time: Fri, 04 Dec 2026 02:30:49 GMT
+
+Number of Pages: 29
+
+Markdown Content:
+# ETHOS-flex : Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+Patrick Tirler 1 Paul Elbers 2 Patrick Rockenschaub 1
+
+## Abstract 
+
+Autoregressive models of electronic health records (EHRs) often represent event codes, times, and numerical measurements as separate discrete tokens, increasing sequence length and losing in-formation through discretization. We introduce ETHOS-flex, which reads and generates event times and numerical measurements as continu-ous values in their original units and fuses the code, time, and value of each event into a single sequence position. On MIMIC-IV, ETHOS-flex improves over ETHOS across zero-shot outcome prediction and laboratory tasks while requiring approximately two-fifths of the inference com-pute. Controlled experiments show that continu-ous value outputs improve laboratory prediction and the fused event representation benefits out-come prediction, whereas continuous time has only small effects relative to discrete intervals. 
+
+## 1. Introduction 
+
+Electronic health records (EHRs) document a patient’s clin-ical history as a sequence of timestamped events, each with a clinical code and an optional numerical value (McDer-mott et al., 2026). Autoregressive generative models such as ETHOS (Renc et al., 2024; 2025), CEHR-XGPT (Pang et al., 2025), and Delphi-2M (Shmatko et al., 2025) learn to generate such sequences. By sampling future patient tra-jectories, these autoregressive models can estimate clinical outcome risks without task-specific training (“zero-shot”). Doing so requires them to both read past events and generate future ones. Representing code, time, and value as separate discrete to-kens, as in ETHOS (Renc et al., 2024; 2025), makes EHRs compatible with standard language models. However, it 
+
+> 1
+
+Medical University of Innsbruck, Innsbruck, Austria 
+
+> 2
+
+Amsterdam UMC, Vrije Universiteit Amsterdam, Amster-dam, The Netherlands. Correspondence to: Patrick Tirler 
+
+<patrick.tirler@i-med.ac.at >.
+
+Preprint. December 4, 2026. 
+
+loses temporal and numerical detail. Concurrent work by McCann et al. (2026) investigates the role of continuous-value tokenization in zero-shot prediction, reporting im-provements in next-value prediction but clinical perfor-mance comparable to discrete tokens. It therefore remains open where continuous time and values benefit zero-shot prediction and how they should be read and generated. We introduce ETHOS-flex, an autoregressive model that reads and generates event times and numerical measure-ments as continuous quantities (Figure 1a). On the input side, clinical codes are embedded from their textual de-scriptions using a frozen language model, numerical mea-surements modulate these embeddings through feature-wise linear modulation (FiLM) (Perez et al., 2018), and continu-ous event times enter through rotary position embeddings (RoPE) (Su et al., 2024). On the output side, the model gen-erates an event code, followed by its time gap conditioned on the code and its numerical measurement conditioned on both. Rather than discretizing time and values, it models positive time gaps and numerical measurements with con-ditional rational-quadratic spline flows, following Draxler et al. (2025), while explicitly accounting for simultaneous events and events without measurements. ETHOS-flex also represents each event at a single sequence position (Lee et al., 2026; Guo et al., 2026a), which we refer to as the fused layout. We investigate the contributions of these design choices in controlled experiments (Figure 1b). First, we independently vary the input representation and output distribution of nu-merical measurements and time, isolating where continuous modeling provides benefits. Second, we compare fused to factorized event layouts while holding the amount of history constant, separating the effect of event representation from the additional context accommodated by shorter sequences. We evaluate on MIMIC-IV and its emergency department (ED) module (Johnson et al., 2023b;a), covering zero-shot clinical outcome tasks, laboratory forecasting, laboratory result anticipation, and the timing of generated outcomes (Figure 1c). We compare ETHOS-flex against our reproduc-tion of ETHOS. Our main findings are: • ETHOS-flex outperforms ETHOS on zero-shot out-come prediction and laboratory tasks while requiring 1arXiv:2612.05255v1 [cs.LG] 3 Dec 2026 ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+approximately two-fifths of the inference compute. • Continuous values improve laboratory prediction, whereas they offer little advantage over deciles for clinical outcomes. • Continuous time provides only modest benefits over discrete intervals for both outcome prediction and the timing of generated outcomes. • A fused event layout improves outcome prediction even when history is held constant, particularly when time and values are modeled continuously. Continuous modeling is thus competitive across tasks and matters most when the prediction target depends on infor-mation that discretization discards. 
+
+## 2. Related Work 
+
+Generative EHR models. Autoregressive models of EHRs predict future clinical events from longitudinal pa-tient records. Early work used next-event objectives to learn representations for supervised tasks (Steinberg et al., 2021) or to forecast future visits and clinical concepts (Yang et al., 2023; Kraljevic et al., 2024). More recent models sam-ple complete future trajectories, enabling long-term disease forecasting (Shmatko et al., 2025) and zero-shot risk esti-mation (Renc et al., 2024; 2025; Pang et al., 2025), where large-scale models can match or exceed task-specific super-vised baselines (Waxler et al., 2025). Across these models, how values and time are represented and generated shapes both predictive performance and the cost of trajectory sam-pling. 
+
+Numerical value modeling. How numerical measure-ments are read and generated varies widely across EHR models. On the input side, LabTOP (Im et al., 2025) shows that digit-wise value tokens outperform quantiles for labo-ratory prediction. Montgomery et al. (2026) compare dis-crete, continuous, and FiLM-based value encodings and find that FiLM helps on precision-sensitive synthetic tasks, with modest, task-dependent clinical gains. PORTER (Guo et al., 2026b) pairs FiLM-modulated numerical inputs with frozen text embeddings of clinical codes, which also im-prove supervised prediction over learned code embeddings (Al Attrach et al., 2025). On the output side, continuous-value EHR models typically predict Gaussian measurements, either independently (McDermott et al., 2023; Gadd et al., 2026) or conditional on time (McDermott et al., 2023; Loza et al., 2025; McCann et al., 2026). ETHOS-flex adopts the text-embedded codes and FiLM-modulated value inputs of PORTER (Guo et al., 2026b) and, following FlexTPP (Draxler et al., 2025), models continuous measurements in their original units using spline flows conditioned on both the code and inter-event time. 
+
+Temporal modeling. Event times enter EHR models through discrete interval tokens (Renc et al., 2024; 2025), ad-ditive continuous time or age embeddings (Pang et al., 2021; Fallahpour et al., 2024; Shmatko et al., 2025; Gadd et al., 2026), or rotary position embeddings (RoPE) over event times (Steinberg et al., 2024; Kang et al., 2026). Beyond dis-crete intervals, future inter-event times have been modeled using exponential or hazard-based formulations (Steinberg et al., 2024; Shmatko et al., 2025; Gadd et al., 2026), Gaus-sian distributions (Loza et al., 2025; McCann et al., 2026), log-normal mixtures (Shchur et al., 2020; McDermott et al., 2023), or normalizing flows (Shchur et al., 2020; Draxler et al., 2025). Waiting times are often predicted indepen-dently of the next code (Shchur et al., 2020; Shmatko et al., 2025) or before the code is sampled (Draxler et al., 2025; Loza et al., 2025; Kang et al., 2026). ETHOS-flex uses RoPE over event times on the input side, predicts the code first, and models inter-event times with code-conditioned spline flows and an explicit point mass for simultaneous events. 
+
+Event layout. Token-based EHR models such as ETHOS (Renc et al., 2024; 2025) place an event’s code, time, and numerical value at separate sequence positions. Controlled tokenization studies using linear probes on frozen repre-sentations show that fusing codes with their values and encoding time positionally outperform separate value and time tokens (Lee et al., 2026; Guo et al., 2026a). Guo et al. (2026a) further show that the benefits of code–value fusion persist when matching event history at inference. In au-toregressive EHR models, McCann et al. (2026) compare discrete, separate continuous, and fused continuous value representations, finding that fusion shortens sequences while clinical performance remains comparable to discrete tokens. ETHOS-flex represents each event at a single sequence po-sition, and we extend these comparisons to autoregressive trajectory generation under matched event history for both discrete and continuous representations of time and values. 
+
+## 3. ETHOS-flex 
+
+ETHOS-flex models a patient record as a sequence of clin-ical events and predicts each subsequent event autoregres-sively. It models event times and numerical measurements continuously—both in its input representations and in its conditional output distributions—and represents each event at a single sequence position (Figure 1). We first define the event sequence, then describe its input representation and the conditional distributions used to generate the next event, and finally the trajectory-generation procedure. Implemen-tation details of every component are given in Appendix A. 2ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences    
+
+> aMODEL: REPRESENTATION →GENERATION
+
+Patient history       
+
+> ei−2
+> ci−2ti−2vi−2
+> ei−1
+> ci−1ti−1vi−1
+> ei
+> citivi
+> in time order
+
+Event representation 
+
+> CODE
+> frozen LLM
+> VALUE
+> signed log scale
+> FiLM
+
+E[ci] ϕ(vi)  
+
+> scale γ, shift β
+
+Event token xi 
+
+> TIME
+
+ti age at the event 
+
+Causal Transformer 
+
+hi   
+
+> causal self-attention RoPE on times txi−2xi−1xi
+
+Conditional next-event generation  
+
+> CODE
+
+p(ci+1 | hi) 
+
+> TIME
+
+p(∆ ti+1 | ci+1 , h i) 
+
+> VALUE
+
+p(vi+1 | ∆ti+1 , c i+1 , h i)   
+
+> Sampled event ei+1 is appended to the history bCONTROLLED INVESTIGATIONS
+
+1. Numerical value modeling                    
+
+> VALUE OUTPUT VALUE INPUT None Decile Continuous None code only Decile bin embedding Continuous FiLM on ϕ(v)
+> N×NN×DD×DN×CD×CC×DC×CETHOS-flex
+
+2. Temporal modeling                   
+
+> TIME OUTPUT TIME INPUT Discrete Continuous Discrete bins + learned pos. Discrete bins + RoPE on index Continuous RoPE on t
+> D×DD×CDidx ×DDidx ×CC×DC×CETHOS-flex
+
+3. Event layout             
+
+> Factorized up to 3 per event
+> e1e2e3
+> ∆tcvc∆tc∆tonly if gap
+> vonly if value
+> Fused, matched history
+> same events
+> Fused, full history
+> more events
+> cEVALUATION
+
+Clinical outcomes  
+
+> 6 tasks, risk from trajectories
+> AUROC prompt
+
+Laboratory prediction   
+
+> 9 tasks, value class by threshold
+> macro AUROC low high
+
+Temporal fidelity 
+
+> Time to outcome in trajectories
+> generated / true
+
+Generation efficiency  
+
+> Cost of generating trajectories ETHOS ETHOS-flex steps GPU-hours
+
+Figure 1. Overview of ETHOS-flex and its experimental evaluation. a: ETHOS-flex represents each clinical event using a single sequence position, incorporates continuous temporal information through RoPE and numerical measurements through FiLM, and autoregressively generates event codes, inter-event times, and numerical values. b: Three controlled investigations disentangle the effects of numerical value input and output representations, temporal input and output representations, and event layout. c: Evaluation on MIMIC-IV and its emergency department module covers zero-shot clinical outcome prediction, laboratory prediction, temporal fidelity, and generation efficiency. 
+
+3.1. Problem formulation 
+
+We describe the record of a single patient and omit the patient index. Let s denote the patient’s static context, such as demographic information, and let the longitudinal record be a sequence of events e1: n = ( e1, . . . , e n) of patient-specific length n, where ei = ( ci, t i, v i). Here, ci ∈ C is a clinical code from a vocabulary C, ti ∈ R≥0 is the event time in days since birth, and vi ∈ R ∪ { ∅} is an associated numerical measurement, with vi = ∅ if the event carries no value. Events are ordered in time, t1 ≤ · · · ≤ tn. We define the inter-event time as ∆ti = ti − ti−1 ≥ 0, which permits multiple events to occur at the same timestamp. Given the static context and the history e≤i, acausal Transformer produces a hidden state hi =Transformer( s, e ≤i) ∈ Rd of model width d, which pa-rameterizes the next-event distribution as 
+
+p(ei+1 | s, e ≤i) = p(ci+1 | hi) p(∆ ti+1 | ci+1 , h i)
+
+× p(vi+1 | ∆ti+1 , c i+1 , h i). (1) In the next section, we describe how the observed event history is encoded to produce the hidden state hi.
+
+3.2. Event representation Fused event layout. In ETHOS-flex, each event ei is rep-resented by a single input vector xi ∈ Rd and therefore occu-pies one Transformer sequence position. Its code and, when present, its numerical value are combined into xi, while its time ti enters separately through the attention mechanism. We refer to this as the fused event layout (Lee et al., 2026; Guo et al., 2026a). The resulting sequence, together with the patient’s static context, is processed by a causal Transformer. Its output at position i is the hidden state hi.
+
+Codes and numerical values. Each clinical code is em-bedded from its textual description using a frozen text en-coder followed by a learned projection, yielding an embed-ding E[ci] ∈ Rd. Numerical measurements are represented 3ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+by a fixed periodic encoding of their log-magnitude, to-gether with their sign and an indicator for zero, denoted by 
+
+ϕ(vi). When an event has a value, a small network maps the code embedding and value encoding to feature-wise scale and shift parameters, which modulate the code em-bedding through the feature-wise linear modulation (FiLM) of Perez et al. (2018). The resulting vector xi is the input representation of the event. For events without a numerical measurement, the code embedding is used without value modulation. Importantly, the encoding is applied to the raw measurement in its original unit, without per-code normal-ization or cohort-specific value quantiles. 
+
+Continuous temporal representation. We incorporate time through the rotary position embeddings (RoPE) of Su et al. (2024), applied to the attention queries and keys using the event’s absolute age ti rather than its index in the sequence. Consequently, the attention score between two events depends on the elapsed time ti − tj , not on how many events lie between them. 
+
+3.3. Conditional event generation 
+
+Given the hidden state hi, the output heads parameterize the three conditional distributions in Equation 1. 
+
+Event code. The next clinical code is modeled by a cate-gorical distribution over the code vocabulary. The weights of the output classifier are tied to the input code embeddings (Press & Wolf, 2017), so that the textual code representa-tions are used both to encode observed events and to score candidate future events. 
+
+Inter-event time. The time head predicts a mixture of a point mass at zero and a continuous density over positive gaps: 
+
+p(∆ t | c, h ) = π(c, h ) δ0(∆ t)+ [1 − π(c, h )] f (∆ t | c, h ), (2) where π(c, h ) ∈ [0 , 1] is the predicted probability that the event occurs at the same time as the preceding one, and δ0
+
+denotes a point mass at ∆t = 0 . The positive-gap density f
+
+is parameterized by a rational-quadratic spline flow over the log gap ln ∆ t, following FlexTPP (Draxler et al., 2025). 
+
+Numerical measurement. Not every clinical event car-ries a numerical measurement. The value head therefore first predicts whether a value is present and, conditional on its presence, models the measurement with a continuous density: 
+
+p(v | ∆t, c, h ) = [1 − ρ(∆ t, c, h )] δ∅(v)+ ρ(∆ t, c, h ) q(v | ∆t, c, h ), (3) where ρ(∆ t, c, h ) ∈ [0 , 1] is the predicted probability that the event carries a value, and δ∅ is a point mass for events without a value. As with the time density, we parameterize 
+
+q using a rational-quadratic spline flow, here applied to a signed log transformation of the measurement. 
+
+Training objective. We train the model by minimizing the negative log-likelihood of the next event under Equa-tion 1, which decomposes into the sum of the negative log-likelihoods of the code, inter-event time, and numerical measurement. 
+
+3.4. Autoregressive trajectory generation 
+
+Because every factor of Equation 1 is an explicit distribution, ETHOS-flex generates future trajectories at inference time by repeatedly sampling the next event: its code from the categorical distribution, its inter-event time from Equation 2, and its value from Equation 3, advancing the clock as ti+1 =
+
+ti + ∆ ti+1 . Each sampled event is appended to the history until a stopping event or time horizon is reached, and the probability of any future event, or the distribution of its time or value, is estimated by Monte Carlo over many trajectories. 
+
+## 4. Experiments 
+
+4.1. Data and evaluation tasks 
+
+We use MIMIC-IV and its ED module (Johnson et al., 2023b;a). Its 299,712 patients are split at random into 90% for training and 10% for testing; the value deciles and the validation set come from the training patients only, and ev-ery task is evaluated on all of its samples among the test patients. Further details on cohort construction, data splits, and task definitions are given in Appendix B. All tasks are evaluated zero-shot, without task-specific training. Every task presents a model with a prompt , a test patient’s record up to a prediction time, and asks about the events that follow. 
+
+Clinical outcomes. Following Renc et al. (2024; 2025), six tasks predict binary clinical outcomes: ED hospitaliza-tion and ED critical outcome at the end of ED triage, hospital mortality and ICU admission or death at admission to hos-pital, ICU mortality at ICU admission, and readmission or death at discharge from hospital. The predicted probabil-ity is the share of 100 generated trajectories in which the outcome occurs, and we report its AUROC. 
+
+Lab forecasting. Following Hur et al. (2024), four tasks predict whether the mean measurement of creatinine, biliru-bin, platelets, or white blood cells 24–36 hours after ICU admission falls within clinically defined value ranges, given the patient history up to 12 hours after admission. The probability of each range is estimated as the proportion of trajectories whose mean falls within that range, among those 4ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+generating at least one measurement in the target window. We report macro one-vs-rest AUROC. 
+
+Lab result anticipation. Following Wornow et al. (2023), five tasks predict thrombocytopenia, hyperkalemia, hypo-glycemia, hyponatremia, or anemia immediately before the result is recorded. Since the code and time of the next event are known, the probabilities of each range are read directly from its predicted value distribution rather than from gener-ated trajectories. We report macro one-vs-rest AUROC. 
+
+4.2. Models and training Baselines. ETHOS (Renc et al., 2024; 2025) represents patient records as sequences of discrete tokens, with one or more tokens per clinical code, decile tokens for numerical values, and interval tokens for time gaps of at least five minutes. We call this the factorized layout and refer to the interval and decile classes as discrete time and values, in contrast to the continuous representations of ETHOS-flex. We compare ETHOS-flex with our reproduction of ETHOS and with ETHOS-t, a variant that differs from ETHOS only in writing each code as a single token with the text embed-ding of ETHOS-flex (Appendix C.1). 
+
+Architecture and training. Unless stated otherwise, ev-ery model is a six-layer Transformer with eight heads, width 
+
+d = 512 , and a context of 2,048 positions. More details on the training setup are given in Appendix A.4. Beyond the controlled experiments below, Appendix D replaces individ-ual components of ETHOS-flex with alternatives from prior work. The code used in this work builds on the ETHOS code-base (Renc et al., 2025) and will be released at https:// github.com/rockenschaub-lab/ethos-flex .
+
+4.3. Main comparison 
+
+We compare ETHOS-flex with ETHOS and ETHOS-t. Since our primary interest is the difference in performance be-tween models, we use a paired patient-level Poisson boot-strap with 1,000 resamples. Each resample draws a different set of patients, on which both models are evaluated, and the difference in their AUROCs is computed. We report the difference between the point estimates, ∆, together with its 95% percentile interval across bootstrap resamples. Since each model is trained only once, these intervals reflect un-certainty due to the choice of test patients, but not variation across training runs. Further details of the bootstrap proce-dure are provided in Appendix B. Figure 2 shows the differences from ETHOS for each task. Appendix C provides the complete task-level results and calibration analyses. Table 1 reports model size and inference compute. We re-port inference compute as GPU-hours for the whole test set                   
+
+> Parameters Inference Model Trainable Frozen Steps/traj. GPU-h ETHOS 22.2M –200.6 43.4 ETHOS-t 21.2M 84.1M 156.4 39.4 ETHOS-flex 24.5M 84.0M 94.7 17.0
+> Table 1. Model size and inference compute: trainable and frozen parameters, generation steps per trajectory, and H200 GPU-hours for the six outcome tasks on the whole test set. Frozen parameters are the precomputed vocabulary embeddings, not the text encoder itself.
+
+rather than as time per patient, since our inference code is optimized for generating trajectories for many patients at once rather than for a single patient. Appendix A.6 describes these optimizations, such as key–value caching, prefix shar-ing, and batching across patients. 
+
+Results. ETHOS-flex outperforms ETHOS on all three task sets: by 0.009 [.007, .012] AUROC on clinical out-comes, 0.026 [.021, .031] on lab forecasting and 0.016 [.014, .017] on lab result anticipation. ETHOS-t, which differs from ETHOS only in its text-embedded codes, performs on par with ETHOS on all three. The gain therefore comes from how ETHOS-flex represents events, times, and values, which the following experiments examine. ETHOS-flex is also better calibrated than ETHOS on all three task sets (Ap-pendix C.4), and needs half the generation steps of ETHOS and two-fifths of its inference GPU-hours. 
+
+4.4. What do continuous values contribute? 
+
+To isolate the effects of value modeling, we independently vary the representation of values at the input and output, while retaining continuous time and the fused event layout. The input is either the continuous encoding of Section 3.2, the value’s decile among the training values of its code, or absent, in which case the model reads only the code. The output is either the continuous density of Equation 3 or a categorical distribution over deciles (Appendix A.5). We also include a variant that neither reads nor predicts values, which serves as a reference for the outcome tasks. Figure 3a shows the paired differences from ETHOS for all seven variants. 
+
+Results. The contribution of value modeling differs be-tween outcome and laboratory prediction. For outcome pre-diction, providing values improves mean AUROC by 0.012 [.009, .015] over omitting them, but their representation matters little: decile inputs and outputs perform comparably to continuous ones. The laboratory tasks, in contrast, benefit clearly from value inputs (AUROC gains of 0.081–0.128). Relative to ETHOS, however, they improve only with con-tinuous value outputs, by 0.010–0.016 with decile inputs 5ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 0 +0.05     
+
+> ΔAUROC vs. ETHOS ED hospitalization ED critical outcome Hospital mortality ICU admission Readmission ICU mortality
+> Mean
+> Clinical outcomes
+> 0+0.05
+> ΔAUROC vs. ETHOS Creatinine Bilirubin Platelets WBC
+> Mean
+> Lab forecasting
+> 0+0.05
+> ΔAUROC vs. ETHOS Thrombocytopenia Hyperkalemia Hypoglycemia Hyponatremia Anemia
+> Mean
+> Lab result anticipation
+> ETHOS-fl ex ETHOS-t ETHOS (reference)
+
+Figure 2. Main comparison relative to ETHOS: the paired difference in AUROC of ETHOS-flex and ETHOS-t from ETHOS (the line at zero), for the clinical outcomes and the macro AUROC of the laboratory tasks, with the 95% interval of the difference over the same bootstrap resamples of the test patients; the last row of each panel is the mean over the task set. 
+
+and 0.016–0.026 with continuous inputs. 
+
+4.5. What does continuous time contribute? 
+
+Analogously, to isolate the effects of temporal modeling, we independently vary the time input representation and output distribution, while retaining continuous numerical values and the fused event layout. The time input is either continuous, using RoPE over event times (Section 3.2), or discrete, using one of the 19 ETHOS intervals or a “no gap” class for intervals shorter than five minutes. In the discrete case, a learned embedding of the interval class is added to the event’s code embedding. The time output is either the continuous gap distribution of Equation 2 or a categorical distribution over the same 20 discrete interval classes (Appendix A.5). The discrete input requires an additional representation of event order. In ETHOS, this is provided by learned posi-tional embeddings of the event index, which differ from the continuous input in more than just the representation of time. To isolate these effects, we also evaluate the discrete input with RoPE over the event index. This variant differs from the continuous input only in using the event index rather than the event time as the RoPE coordinate. Figure 3b shows the paired differences from ETHOS for all six variants. 
+
+Results. The representation of time has only a small effect on AUROC. Using RoPE over event times rather than event indices improves mean outcome AUROC by 0.007 [.005, .009] with a discrete time output, but not measurably with the continuous output of ETHOS-flex (0.000 [ −.001, .003]). Replacing learned positional embeddings with RoPE over event indices has no measurable effect with a discrete time output and a small one with a continuous output (0.004 [.002, .006]). The output distribution matters little as well: all six variants lie between 0.005 and 0.012 above ETHOS. Performance on lab forecasting and lab result anticipation is similar across all variants. 
+
+Temporal fidelity. AUROC measures whether generated trajectories reach an outcome, but not when. We therefore score the log 10 times at which trajectories reach the out-come against the true time using the fair continuous ranked probability score (CRPS) (Gneiting & Raftery, 2007; Ferro, 2014), which generalizes absolute error to probabilistic fore-casts. We use the positive samples that every compared model reaches in at least two trajectories (Appendix B). ETHOS-flex achieves the lowest mean CRPS across tasks, 0.004 [−.008 , . 000] below ETHOS (Figure 6 in Ap-pendix E), although the 95% interval of the difference in-cludes zero. The improvement is clearest for ED hospi-talization, ED critical outcome, and ICU admission, while differences for hospital mortality, readmission, and ICU mortality remain inconclusive. Figure 4 in Appendix C.3 provides a task-level comparison of the generated outcome time distributions. 
+
+4.6. Isolating the effect of the fused layout 
+
+The fused layout represents each clinical event at a single sequence position, combining its code and numerical value, whereas the factorized layout represents an event’s attributes at separate positions. This changes both how event attributes are represented and how much history fits within a fixed context length. To disentangle these effects, we compare three layouts: factorized, fused with a history matched to the factorized layout, and fused with the full history that fits into the context. We perform this comparison with both 6ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences None Decile Continuous 
+
+> Value input
+> −0.04
+> −0.02 0+0.02 +0.04
+> ΔAUROC
+
+Clinical outcomes   
+
+> None Decile Continuous
+> Value input
+> −0.11
+> −0.10
+
+Lab forecasting   
+
+> None Decile Continuous
+> Value input
+> −0.09
+> −0.07
+
+Lab result anticipation 
+
+> Value output:
+> None Decile Continuous ETHOS-fl ex ETHOS
+
+a
+
+> Discrete, learned pos. Discrete, index RoPE Contin-uous
+> Time input
+> −0.04
+> −0.02 0+0.02 +0.04
+> ΔAUROC
+
+Clinical outcomes 
+
+> Discrete, learned pos. Discrete, index RoPE Contin-uous
+> Time input
+
+Lab forecasting 
+
+> Discrete, learned pos. Discrete, index RoPE Contin-uous
+> Time input
+
+Lab result anticipation 
+
+> Time output:
+> Discrete Continuous ETHOS-fl ex ETHOS
+
+b 
+
+> Factorized Fused, matched Fused, full
+> Event layout
+> −0.04
+> −0.02 0+0.02 +0.04
+> ΔAUROC
+
+Clinical outcomes  
+
+> Factorized Fused, matched Fused, full
+> Event layout
+
+Lab forecasting  
+
+> Factorized Fused, matched Fused, full
+> Event layout
+
+Lab result anticipation 
+
+> Time and values:
+> Discrete Continuous ETHOS-fl ex ETHOS
+
+c
+
+Figure 3. Controlled experiments: paired difference from ETHOS (orange line) in mean AUROC per task set; the ringed point is ETHOS-flex. (a) Against the value input, one line per value output; the variant without values cannot answer the laboratory tasks. (b) Against the time input, one line per time output. (c) Against the event layout, one line per representation of time and values. Arrows mark differences below the shared range of ±0.05 . Error bars are 95% patient-level bootstrap intervals. 
+
+discrete and continuous representations of time and values. Figure 3c shows the paired differences from ETHOS for all six variants. 
+
+Results. The benefit of the fused layout comes primarily from combining an event’s attributes at a single position, rather than from accommodating more history. With discrete time and values, history-matched fusion improves mean outcome AUROC by 0.008 [.005, .010]; with continuous time and values, the improvement is 0.044 [.040, .048]. In the latter case, the factorized layout falls 0.033 [.029, .038] below ETHOS, while the history-matched fused layout is 0.011 [.008, .013] above it, indicating that continuous representations benefit from fusion. Using the full history changes AUROC by at most 0.002. On lab forecasting, fusion helps only with continuous time and values (0.024 [.019, .030]), while all layouts perform similarly on lab result anticipation. 
+
+4.7. Comparing individual design choices 
+
+To test whether ETHOS-flex’s performance depends on how continuous time and values are parameterized, we replace individual components one at a time with alternatives from prior work—covering time and value inputs, output densi-ties, and output ordering (Appendix D). To limit compute, these 12 comparisons use width 256 and up to 100,000 train-ing steps. Differences from the ETHOS-flex reference are tested with Holm-corrected significance tests using patient-level bootstrap (Table 7). 
+
+Results. No alternative improves significantly on ETHOS-flex on any metric, and none changes lab forecasting AU-7ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+ROC significantly. On the input side, adding sinusoidal age embeddings instead of RoPE (Shmatko et al., 2025; Gadd et al., 2026) or scaling code embeddings by standardized values (McDermott et al., 2023) reduces outcome AUROC by 0.014 and 0.013 while worsening outcome-time CRPS by 0.016 and 0.006; additive value projections perform closer to FiLM but require per-code training statistics. On the output side, omitting the point mass for simultaneous events (Draxler et al., 2025) lowers outcome AUROC by 0.011 and worsens CRPS by 0.015, and replacing the value spline with a Gaussian (Gadd et al., 2026; Loza et al., 2025; McDermott et al., 2023) lowers outcome and lab anticipation AUROC by 0.009 and 0.008. Finally, replacing the time spline with a log-normal mixture, decoupling waiting times from the next code, using competing exponentials, or predicting gaps before codes leaves AUROC essentially unchanged but de-grades outcome-time CRPS by 0.009–0.034. 
+
+## 5. Discussion 
+
+A generative model must both read past events and produce future ones. Prior work has mostly assessed continuous time and values in the input or compared full architectures in which layout, inputs, and output distributions change together. By varying each component independently, our experiments isolate where and how continuous modeling benefits zero-shot clinical prediction. 
+
+Values. Our results suggest that including numerical val-ues is more important for clinical outcome prediction than the precision with which they are represented. This is con-sistent with the limited benefits of continuous over discrete value inputs reported by Lee et al. (2026) and the com-parable clinical performance of continuous and discrete tokenization in McCann et al. (2026). For laboratory pre-diction, however, clinical thresholds need not align with the boundaries of the training-set deciles. A model that predicts deciles can adjust the probability of each decile based on the patient history, but not the distribution of values within it. Continuous output distributions remove this restriction, allowing the model to estimate probabilities for arbitrary clinical thresholds, and drive the main gains on both labora-tory task sets. Continuous inputs provide further benefit on lab forecasting, whereas continuous outputs alone suffice for single-step lab result anticipation. Finer discretizations such as the digit-wise tokens of Im et al. (2025) address the same resolution limit and may narrow this gap. Within con-tinuous models, the choice of parameterization also matters: replacing the spline flow with a Gaussian value head (Gadd et al., 2026; Loza et al., 2025) lowers both outcome and lab result anticipation AUROC, whereas reading raw measure-ments via FiLM matches or outperforms standardized value inputs without requiring per-code normalization statistics or training-set quantiles. 
+
+Time. In contrast to laboratory values, the benefits of mod-eling time continuously are modest. While task AUROCs change little across time representations, continuous time inputs and outputs each slightly improve the timing of gen-erated outcomes when introduced separately, although their benefits are not additive. The logarithmic spacing of time intervals in ETHOS already preserves finer temporal reso-lution for short gaps and coarser resolution for longer gaps, which appears sufficient for predicting clinical outcomes over hours to days. Continuous time outputs nevertheless remove the need to specify the resolution and boundaries of a discretization grid in advance and may be more beneficial for tasks requiring precise event timing. Again, the choice of parameterization matters: replacing RoPE with additive age embeddings or omitting the point mass for simultaneous events substantially degrades both outcome AUROC and CRPS. 
+
+Event layout. Fusing each event into a single sequence position improves prediction through the event representa-tion itself rather than by fitting more history into the context window. By matching event history during both training and inference, we extend the linear-probe findings of Lee et al. (2026) and Guo et al. (2026a) to autoregressive generation. Fusion is particularly consequential when time and values are continuous: in the factorized layout, continuous repre-sentations fall below ETHOS on clinical outcomes and lose their advantage on lab forecasting, while fusing attributes recovers both. Beyond predictive performance, the fused event layout reduces inference compute to less than half that of ETHOS-t and roughly two-fifths that of ETHOS, substantially lowering the cost of Monte Carlo trajectory sampling. 
+
+Limitations. Our evaluation is limited to a single hospital dataset (MIMIC-IV) and focuses primarily on acute-stay tasks. Each model is trained once, so our bootstrap intervals capture test-patient sampling rather than variation across training runs. Small differences in AUROC, particularly in the time experiment and architectural comparisons, should therefore be interpreted with caution. Our discrete value baseline uses the deciles of ETHOS, leaving open whether the benefits of continuous modeling persist against finer or digit-wise tokenizations. Finally, all models are relatively small. While prior work reports diminishing returns from scaling on MIMIC-IV (Zhang et al., 2025), larger datasets may continue to benefit from increased model size (Waxler et al., 2025). Whether our findings extend to larger models and datasets remains open. 
+
+## 6. Conclusion 
+
+We introduced ETHOS-flex, an autoregressive EHR model that reads and generates event times and numerical measure-8ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+ments as continuous values in their original units and repre-sents each event at a single sequence position. On MIMIC-IV, ETHOS-flex improves zero-shot clinical prediction over ETHOS across clinical outcome and laboratory tasks at roughly two-fifths of the inference compute. More broadly, our experiments show that continuous modeling matters primarily when discretization discards target-relevant infor-mation and depends closely on parameterization, whereas a fused event layout delivers broader predictive and computa-tional gains. 
+
+## Acknowledgements 
+
+This work was supported by the European Research Council (ERC) under the European Union’s Horizon Europe pro-gramme (GPT-MEDIC, Grant Agreement No. 101220027). Funded by the European Union. Views and opinions ex-pressed are however those of the author(s) only and do not necessarily reflect those of the European Union or the Eu-ropean Research Council Executive Agency. Neither the European Union nor the granting authority can be held re-sponsible for them. 
+
+## Impact Statement 
+
+This work studies generative models of electronic health records, which may eventually support clinical risk predic-tion and forecasting. The models presented here are research artifacts trained on de-identified records from a single hos-pital under the data use agreement of MIMIC-IV. They have not been validated for clinical use, and their predictions may reflect the practice patterns and biases of that hospital and its patient population. Models that generate patient trajectories may also reproduce parts of their training records, so their release and the release of generated data require the same care as the underlying records. 
+
+## AI Disclosure Statement 
+
+We used generative AI tools (LLM-based coding and lan-guage assistants) to assist with implementing and debugging experimental code, creating figures, drafting portions of the manuscript, and reviewing the manuscript for clarity, consis-tency, and potential errors. All AI-assisted code and figure scripts were reviewed, tested, and modified as necessary by the authors, who verified the correctness of the final implementation and experimental results. All drafted text and review suggestions were critically evaluated and edited by the authors, who independently checked the scientific claims, reported numbers, and cited references. The authors take full responsibility for the content of this paper. 
+
+## References 
+
+Al Attrach, R., Fani, R., Restrepo, D., Jia, Y., Celi, L. A., and Sch¨ uffler, P. Rethinking tokenization for clinical time series: When less is more, 2025. URL https: //arxiv.org/abs/2512.05217 .Dong, J., Feng, B., Guessous, D., Liang, Y., and He, H. Flex Attention: A programming model for gener-ating optimized attention kernels, 2024. URL https: //arxiv.org/abs/2412.05496 .Draxler, F., Meng, Y., Nelson, K., Laskowski, L., Yang, Y., Karaletsos, T., and Mandt, S. Transformers for mixed-type event sequences. In Advances in Neural Information Processing Systems , volume 38, Main Conference, pp. 114948–114980. Curran Associates, Inc., 2025. doi: 10. 52202/085713-3833. Durkan, C., Bekasov, A., Murray, I., and Papamakarios, G. Neural spline flows. In Advances in Neural Information Processing Systems , volume 32. Curran Associates, Inc., 2019. URL https://proceedings.neurips. cc/paper_files/paper/2019/file/ 7ac71d433f282034e088473244df8c02-Paper. pdf .Fallahpour, A., Alinoori, M., Ye, W., Cao, X., Afkanpour, A., and Krishnan, A. EHRMamba: Towards generaliz-able and scalable foundation models for electronic health records, 2024. URL https://arxiv.org/abs/ 2405.14567 .Ferro, C. A. T. Fair scores for ensemble forecasts. Quarterly Journal of the Royal Meteorological Society , 140(683): 1917–1923, 2014. doi: 10.1002/qj.2270. Gadd, C., Gokhale, K., Acharya, A., Cooper, J., Crowe, F., Fitzsimmons, L., Jackson, T., Nirantharakumar, K., and Yau, C. SurvivEHR: a competing risks, time-to-event foundation model for multiple long-term con-ditions from primary care electronic health records. 
+
+NPJ digital medicine , 9:546, 2026. doi: 10.1038/ s41746-026-02709-z. Gneiting, T. and Raftery, A. E. Strictly proper scoring rules, prediction, and estimation. Journal of the American Statistical Association , 102(477):359–378, 2007. doi: 10.1198/016214506000001437. Golkar, S., Pettee, M., Eickenberg, M., Bietti, A., Cranmer, M., Krawezik, G., Lanusse, F., McCabe, M., Ohana, R., Parker, L., Blancard, B. R.-S., Tesileanu, T., Cho, K., and Ho, S. xVal: A continuous number encoding for large lan-guage models. In NeurIPS 2023 AI for Science Workshop ,2023. URL https://openreview.net/forum? id=KHDMZtoF4i .9ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+Guo, L. L., Arciniegas, S. E., Lee, J. J., Yan, A. P., Tom-linson, G., Fries, J., and Sung, L. Tokenization trade-offs in structured EHR foundation models, 2026a. URL 
+
+https://arxiv.org/abs/2603.15644 .Guo, L. L., Yan, A. P., Vettese, E., and Sung, L. PORTER: Language-grounded event representations for portable structured EHR foundation models, 2026b. URL https: //arxiv.org/abs/2606.24102 .Hur, K., Oh, J., Kim, J., Kim, J., Lee, M. J., Cho, E., Moon, S.-E., Kim, Y.-H., Atallah, L., and Choi, E. GenHPF: General healthcare predictive framework for multi-task multi-source learning. IEEE Journal of Biomedical and Health Informatics , 28(1):502–513, 2024. doi: 10.1109/ JBHI.2023.3327951. Im, S., Oh, J., and Choi, E. LabTOP: A unified model for lab test outcome prediction on electronic health records, 2025. URL https://arxiv.org/abs/2502.14259 .Johnson, A., Bulgarelli, L., Pollard, T., Celi, L. A., Mark, R., and Horng, S. MIMIC-IV-ED, January 2023a. Version 2.2. Johnson, A. E., Bulgarelli, L., Shen, L., Gayles, A., Sham-mout, A., Horng, S., Pollard, T. J., Hao, S., Moody, B., Gow, B., et al. MIMIC-IV, a freely accessible electronic health record dataset. Scientific data , 10(1):1, 2023b. Kang, B. G., Ahn, J., Han, H., and Yoon, S. Time-conditioned foreseeing: An EHR-specific foundation model for irregular dynamics and calendrical time. In Forty-third International Conference on Machine Learning , 2026. URL https://openreview.net/ forum?id=IalpB5Mzaz .Kraljevic, Z., Bean, D., Shek, A., Bendayan, R., Heming-way, H., Yeung, J. A., Deng, A., Balston, A., Ross, J., Idowu, E., et al. Foresight—a generative pretrained trans-former for modelling of patient timelines using electronic health records: a retrospective modelling study. The Lancet Digital Health , 6(4):e281–e290, 2024. Lee, I., Solo, L., Burkhart, M. C., Ramadan, B., Sethi, S., Jabbour, S., Parker, W. F., and Beaulieu-Jones, B. K. Representation before training: A practical benchmark for generative medical event model tokenization, 2026. URL https://arxiv.org/abs/2604.16775 .Loza, A. J., Kim, J. Y., Song, S., Liu, Y., Sung, J. J. Y., Tay-lor, R. A., and Shung, D. L. multivariateGPT: a decoder-only transformer for multivariate categorical and numeric data, 2025. URL https://arxiv.org/abs/2505. 21680 .McCann, K. A., Shin, I., Li, H., White, D., Melnick, E. R., Iscoe, M., and Loza, A. J. Continuous value tokenization improves medical event foundation models. medRxiv ,2026. doi: 10.64898/2026.08.04.26359713. McDermott, M., Nestor, B., Argaw, P., and Kohane, I. S. Event Stream GPT: A data pre-processing and model-ing library for generative, pre-trained transformers over continuous-time sequences of complex events. In Ad-vances in Neural Information Processing Systems , vol-ume 36, pp. 24322–24334. Curran Associates, Inc., 2023. doi: 10.52202/075280-1057. McDermott, M. B. A., Steinberg, E., Fries, J. A., van de Water, R. P., Pang, C., Rockenschaub, P., Renc, P., Oh, J., Stankeviˇ ci¯ ut˙ e, K., Xu, J., Pollard, T. J., Oufattole, N., Wornow, M., Bergamaschi, T. S., Jeong, H., Lee, S. A., Jeanselme, V., Klein, K. V., Odgaard, M., Montgomery, M. E., Sitek, A., Nielsen, M., Chiang, J. N., Dagan, N., Kohane, I., Joshi, S., Choi, E., and Shah, N. H. MEDS — an emerging data standard and ecosystem for health AI research. NEJM AI , 3(6):AIra2501253, 2026. doi: 10.1056/AIra2501253. Montgomery, M. E., Igel, C., Odgaard, M. F., Sillesen, M., and Nielsen, M. How should transformers encode numeric values in electronic health records? In Forty-third International Conference on Machine Learning ,2026. URL https://openreview.net/forum? id=YzlscRoNUj .Pang, C., Jiang, X., Kalluri, K. S., Spotnitz, M., Chen, R., Perotte, A., and Natarajan, K. CEHR-BERT: Incorpo-rating temporal information from structured EHR data to improve prediction tasks. In Proceedings of Machine Learning for Health , volume 158 of Proceedings of Ma-chine Learning Research , pp. 239–260. PMLR, 04 Dec 2021. URL https://proceedings.mlr.press/ v158/pang21a.html .Pang, C., Park, J., Jiang, X., Pavinkurve, N. P., Kalluri, K. S., Joshi, S., Elhadad, N., and Natarajan, K. CEHR-XGPT: A scalable multi-task foundation model for electronic health records, 2025. URL https://arxiv.org/ abs/2509.03643 .Perez, E., Strub, F., De Vries, H., Dumoulin, V., and Courville, A. FiLM: Visual reasoning with a general conditioning layer. In Proceedings of the AAAI confer-ence on artificial intelligence , volume 32, 2018. doi: 10.1609/aaai.v32i1.11671. Press, O. and Wolf, L. Using the output embedding to improve language models. In Proceedings of the 15th Conference of the European Chapter of the Association for Computational Linguistics: Volume 2, Short Papers ,10 ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+pp. 157–163, 2017. URL https://aclanthology. org/E17-2025/ .Renc, P., Jia, Y., Samir, A. E., Was, J., Li, Q., Bates, D. W., and Sitek, A. Zero shot health trajectory prediction using transformer. NPJ digital medicine , 7(1):256, 2024. doi: 10.1038/s41746-024-01235-0. Renc, P., Grzeszczyk, M. K., Oufattole, N., Goode, D., Jia, Y., Bieganski, S., McDermott, M. B., Was, J., Samir, A. E., Cunningham, J. W., et al. Foundation model of electronic medical records for adaptive risk estimation. 
+
+GigaScience , 14:giaf107, 2025. Shchur, O., Biloˇ s, M., and G¨ unnemann, S. Intensity-free learning of temporal point processes. In In-ternational Conference on Learning Representations ,2020. URL https://openreview.net/forum? id=HygOjhEYDH .Shmatko, A., Jung, A. W., Gaurav, K., Brunak, S., Mortensen, L. H., Birney, E., Fitzgerald, T., and Ger-stung, M. Learning the natural history of human disease with generative transformers. Nature , 647(8088):248– 256, 2025. Solo, L., McDermott, M., Parker, W. F., Ramadan, B., Burkhart, M. C., and Beaulieu-Jones, B. K. Effi-cient generative prediction for EHR foundation models: The SCOPE and REACH estimators. arXiv preprint arXiv:2602.03730 , 2026. Steinberg, E., Jung, K., Fries, J. A., Corbin, C. K., Pfohl, S. R., and Shah, N. H. Language models are an effective representation learning technique for electronic health record data. Journal of Biomedical Informatics , 113: 103637, 2021. ISSN 1532-0464. doi: 10.1016/j.jbi.2020. 103637. Steinberg, E., Fries, J., Xu, Y., and Shah, N. MOTOR: A time-to-event foundation model for structured medi-cal records. In International Conference on Learning Representations , volume 2024, pp. 41038–41077, 2024. Su, J., Ahmed, M., Lu, Y., Pan, S., Bo, W., and Liu, Y. RoFormer: Enhanced transformer with rotary position embedding. Neurocomputing , 568, February 2024. ISSN 0925-2312. doi: 10.1016/j.neucom.2023.127063. Waxler, S., Blazek, P., White, D., Sneider, D., Chung, K., Nagarathnam, M., Williams, P., Voeller, H., Wong, K., Swanhorst, M., Zhang, S., Usuyama, N., Wong, C., Nau-mann, T., Poon, H., Loza, A., Meeker, D., Hain, S., and Shah, R. Generative medical event models improve with scale, 2025. URL https://arxiv.org/abs/ 2508.12104 .Wornow, M., Thapa, R., Steinberg, E., Fries, J., and Shah, N. EHRSHOT: An EHR benchmark for few-shot evaluation of foundation models. In Advances in Neural Information Processing Systems , volume 36, pp. 67125–67137. Cur-ran Associates, Inc., 2023. doi: 10.52202/075280-2933. Yang, Z., Mitra, A., Liu, W., Berlowitz, D., and Yu, H. TransformEHR: transformer-based encoder-decoder gen-erative model to enhance prediction of disease outcomes using electronic health records. Nature communications ,14(1):7857, 2023. Zhang, S., Liu, Q., Usuyama, N., Wong, C., Naumann, T., and Poon, H. Exploring scaling laws for EHR foun-dation models, 2025. URL https://arxiv.org/ abs/2505.22964 .11 ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+## A. ETHOS-flex implementation details 
+
+A.1. Input representations Code embeddings. Each clinical code is associated with a textual description, such as the name of a laboratory test, diagnosis, or medication. We encode each description once using the frozen Qwen3-Embedding-4B model, denoting its output by ψ(c). A learned linear projection maps this vector to the model width d:
+
+E[c] = WE ψ(c). (4) Thus, the code embedding is not a free parameter for each code; only the projection WE is learned. The text encoder and its output embeddings remain frozen during training. 
+
+Value encoding and FiLM. Clinical measurements span a wide range of magnitude and may be positive, negative, or zero. We therefore first represent their magnitude on a logarithmic scale: 
+
+y(v) = log 10 |v|, (5) clipped to [−9, 9] . We then construct a fixed multiscale encoding that combines periodic features of the log-magnitude with separate indicators for the sign and zero values: 
+
+ϕ(v) = 
+
+
+
+sin 
+
+ 2πy (v)
+
+Pk
+
+
+
+, cos 
+
+ 2πy (v)
+
+Pk
+
+ 32 
+
+> k=1
+
+⊕ [sign( v), ⊮[v = 0]] , (6) where ⊕ denotes concatenation and the periods Pk are geometrically spaced between 20 and 5 × 10 −3 base-10 log units. The different periods allow the model to capture both broad and fine-grained differences in magnitude. This fixed encoding requires no cohort-specific normalization or value quantiles. Following Perez et al. (2018), a two-layer MLP with one hidden GELU layer of width d maps the concatenation of the code embedding and value encoding to feature-wise scale and shift parameters: 
+
+[γi, β i] = MLP  E[ci] ⊕ ϕ(vi), xi = (1 + γi) ⊙ E[ci] + βi. (7) For events without a numerical value, we set xi = E[ci].
+
+Continuous-time RoPE. To represent irregular event times, we apply rotary position embeddings (RoPE) (Su et al., 2024) using each event’s absolute age ti rather than its position in the sequence. For the j-th pair of query and key dimensions, the rotation angle is 
+
+αij = 2πt i
+
+Pj
+
+, (8) where the dh/2 periods Pj of an attention head with dimension dh are spaced geometrically from 10 minutes to 100 years. This range provides sensitivity to temporal relationships at different scales, from short intervals to long-term dependencies. Because the relative rotation between two events depends only on their time difference, attention can capture temporal proximity independently of the number of intervening events. To avoid numerical precision loss when computing angles for large patient ages, we compute them in double precision and reduce them modulo 2π before applying the rotations. 
+
+Static context. Each patient’s events are preceded by a static context s with the attributes used by ETHOS (Renc et al., 2025): sex, race, marital status, BMI decile, and age. Age is split into two positions, one for its decade and one for the year within the decade, so s occupies six positions. Despite the name, age, marital status, and BMI change over time. They are therefore evaluated at the start of each training window or prompt, which may lie partway through the record, with marital status and BMI taking their most recent value up to that point. The static positions are embedded like any other code, from their textual descriptions, and with continuous value inputs both age positions also carry the exact age in years as their value. For the continuous-time RoPE, all six positions are placed at t = 0 , that is, at birth. 12 ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+A.2. Conditional output distributions Code distribution. We predict the next clinical code using a categorical distribution over the vocabulary: 
+
+p(c | h) = softmax c
+
+ E[c]⊤Wch . (9) The output weights are tied to the input code embeddings, so that the same representations are used to encode observed codes and score candidate predictions. 
+
+Time distribution. We model inter-event times as a mixture of a point mass at zero and a continuous density over positive gaps. The point mass captures simultaneous events, while positive gaps are modeled using a conditional normalizing flow based on rational-quadratic splines, following FlexTPP (Draxler et al., 2025). This parameterization can capture flexible distributions while supporting tractable likelihood evaluation and efficient sampling. The continuous distribution is obtained by transforming a standard normal variable. For an observed log gap, a learned location and positive scale standardize the value, and a strictly increasing spline g maps it to the standard normal distribution. In the generative direction, sampling from the standard normal followed by the inverse transformation gives: 
+
+z ∼ N (0 , 1) , ∆t = exp  μ + σg −1(z) . (10) The resulting transformation defines the conditional density f (∆ t | c, h ), whose likelihood can be evaluated using the change-of-variables formula. We parameterize g using the rational-quadratic spline of Durkan et al. (2019), with K = 16 bins on [−4, 4] and identity tails outside this interval. Boundary derivatives are fixed to one to ensure smooth transitions. Together with μ and σ, the transformation has 3K + 1 = 49 parameters: one location, one positive scale (parameterized through a softplus), K bin widths, K bin heights, and K − 1 interior derivatives. The zero-gap probability π and continuous-density parameters θ are predicted jointly from the hidden state h ∈ Rd and predicted code embedding E[c]:
+
+[logit π, θ ] = MLP time 
+
+ h ⊕ E[c]. (11) The network has two hidden GELU layers of width 768. 
+
+Value distribution. Unlike inter-event times, numerical measurements are not available for every event. We therefore predict whether a value is present and, conditional on its presence, model its distribution. Both predictions are conditioned on the patient history, predicted code, and sampled inter-event time: 
+
+logit ρ, θ ′ = MLP value 
+
+ h ⊕ E[c] ⊕ τ (∆ t), (12) where ρ is the probability that a value is present and τ is a sinusoidal encoding of the inter-event time, 
+
+τ (∆ t) = 
+
+
+
+sin 
+
+ ∆tTk
+
+
+
+, cos 
+
+ ∆tTk
+
+ d/ 2
+
+> k=1
+
+, (13) with the d/ 2 timescales Tk spaced geometrically from 10 −5 to 10 3 days. The MLP has the same architecture as MLP time .For events with an observed value, we apply the same spline-flow parameterization as for inter-event times, using the signed logarithmic transformation 
+
+w(v) = sign( v) ln(1 + |v|), (14) which accommodates both positive and negative values while compressing large magnitudes. The transformation is standardized using a predicted location μ′ and positive scale σ′, then mapped to a standard normal distribution through a strictly increasing rational-quadratic spline g′. The parameters θ′ comprise μ′, σ′, and the spline parameters, defining the conditional density q(v | ∆t, c, h ).13 ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+A.3. Training loss 
+
+We train the model by minimizing the negative log-likelihood of the next event under Equation 1. Let I denote the set of prediction targets in a training window, and write πi, fi, ρi, and qi for the distributions predicted for event i from hi−1.Taking the negative logarithm of the factorized likelihood, with the mixtures in Equations 2 and 3, and averaging over I
+
+gives the sum of five terms, 
+
+L = Lcode + Lzero + Lgap + Lind + Lvalue , (15) for code prediction, zero-gap prediction, the positive-gap density, value-presence prediction, and the conditional value density: 
+
+Lcode = − 1
+
+|I| 
+
+X
+
+> i∈I
+
+log p(ci | hi−1), (16) 
+
+Lzero = − 1
+
+|I| 
+
+X
+
+> i∈I
+
+(
+
+log πi if ∆ti = 0 ,
+
+log(1 − πi) otherwise , (17) 
+
+Lgap = − 1
+
+|I| 
+
+X
+
+> i∈I
+
+(
+
+log fi(∆ ti) if ∆ti > 0,
+
+0 otherwise , (18) 
+
+Lind = − 1
+
+|I| 
+
+X
+
+> i∈I
+
+(
+
+log ρi if vi̸ = ∅,
+
+log(1 − ρi) otherwise , (19) 
+
+Lvalue = − 1
+
+|I| 
+
+X
+
+> i∈I
+
+(
+
+log qi(vi) if vi̸ = ∅,
+
+0 otherwise . (20) All terms are summed with equal weights. The density terms contribute only when a positive gap or an observed value is present, but are normalized by the number of all prediction targets rather than the number of observed gaps or values. 
+
+A.4. Training setup 
+
+Every model is a decoder-only Transformer with pre-normalization and GELU feed-forward layers of inner width 4d. Each training window of 2,048 positions starts at a random event in the training records, which may lie partway through a patient’s record, and is filled with the remaining events of that patient followed by the records of consecutive patients. Every patient’s events in the window, including those of the first patient, are preceded by that patient’s static context (Appendix A.1), and the window is cut off once it is full. Attention is masked so that an event attends only to earlier events and to the static context of its own patient. We optimize with AdamW ( β = (0 .9, 0.95) , weight decay 0.1) and clip gradients at a norm of 1.0. Each optimizer step uses 512 windows, about 1.05 million positions, obtained by accumulating gradients over several micro-batches. The learning rate is warmed up linearly over 5,000 steps to 6 × 10 −4, decayed by a cosine schedule to 10 −5
+
+at step 100,000, and held constant thereafter. Dropout of 0.3 is applied to the outputs of the attention and feed-forward layers. Training runs for at most 200,000 steps and stops early once the validation loss, evaluated every 2,000 steps, has not improved for ten evaluations; we use the checkpoint with the lowest validation loss. The validation set consists of the last training patients, about six million positions in the model’s own tokenization, cut at a patient boundary and kept separate from all training windows. 
+
+A.5. Discrete representations and layout controls Decoding discrete outputs. For discrete value outputs, a predicted decile is converted to a numerical measurement by sampling uniformly from the training values of the corresponding code that fall within that decile. Since subsequent model inputs use only the decile, this draw does not affect the remainder of the generated trajectory. For lab result anticipation, we instead compute probabilities for each clinical value range by weighting each decile probability by the empirical fraction of training values of the corresponding code within that decile that fall within the respective value range. For discrete time outputs, the generated clock advances by the mean training-set gap of the predicted interval, and not at all for the “no gap” class. Gaps of six months or more, for which ETHOS repeats the six-month interval token, form a single class in the fused layout and advance the clock by the mean training-set gap of that class. 14 ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+Factorized layout controls. In the factorized controls, an event’s gap, code, and value occupy successive sequence positions, in this order, as in ETHOS. Gap positions are omitted for zero gaps, and value positions are omitted when no measurement is present, so an event takes one to three positions. The code position reads the code embedding E[c]. A discrete gap or value position reads a learned embedding of its class. A continuous gap position reads a linear projection of 
+
+ln ∆ t, and a continuous value position a linear projection of the value encoding ϕ(v) (Appendix A.1). Each position also adds a learned embedding of its type (gap, code or value). Each position predicts the attribute at the next position with the corresponding distribution of the fused model. The last position of an event predicts the gap to the next event, including the point mass at zero or the “no gap” class, and also its code when that gap has no position. A gap position predicts the code, and a code position predicts the value. With discrete time, the positions of an event share a learned embedding of the event’s index in the window. With continuous time, they share the event’s timestamp as their RoPE coordinate. With discrete time and values, the factorized layout corresponds to ETHOS-t, except that the output head imposes the order of the gap, code and value rather than the model learning it, and that the positions of an event share one learned position embedding and are told apart by a learned type embedding. 
+
+History-matched fused controls. The history-matched fused models are trained separately from those with the full history. Each training window is filled with the same events as a factorized window. Generation uses the same budget: once the events in the context would take more positions than the factorized layout would use, the oldest events are removed as in Appendix A.6. 
+
+A.6. Efficient batched inference Key–value caching. We cache attention keys and values so that each decoding step processes only the newly generated event. When the context window is full, we remove the 64 oldest events and encode the remaining window again, as in Solo et al. (2026), so that the window is re-encoded only once every 64 generated events rather than at every step. The cached keys and values therefore always equal those of the current window encoded from scratch, as in training. Static context is always retained. 
+
+Prefix sharing. Tasks with identical prompts share their generated trajectories. Each distinct prompt is encoded once, and its cached keys and values are copied across the 100 independent trajectories. A trajectory is stopped only when all tasks associated with its prompt have been decided. 
+
+Batching. A single sample’s 100 trajectories are too few to use a GPU efficiently, so we generate the trajectories of many samples together, up to 1,024 per batch. Prompts differ in length, so we sort them by length before batching to minimize padding. Each prompt is padded on the left, with a mask that excludes the padding from attention, so that the most recent event of every trajectory is in the same column and all trajectories can be extended by one event per step. Trajectories end at different times. Removing a finished trajectory requires copying the cache of the remaining ones, so finished trajectories are removed together once they make up at least a quarter of the batch. If a batch runs out of GPU memory, it is split in half and retried, and the smaller batch size is then used by all workers on that GPU. 
+
+Requeueing. A batch runs until its longest trajectory ends, and a decoding step costs almost as much for a few active trajectories as for a full batch. Without intervention, a few long trajectories would therefore keep a nearly empty batch running. Once a batch has run for at least 64 steps and fewer than a quarter of its trajectories are still active, we pause the remaining trajectories and return them to the queue, where they continue in a later batch together with new prompts. A paused trajectory resumes from exactly the window it had, and its time limit is still measured from its original prompt, so the generated trajectory does not depend on which batch it runs in. 
+
+## B. Data, splits and evaluation protocol 
+
+Cohort and splits. We use MIMIC-IV v2.2 (Johnson et al., 2023b) with its emergency department module (Johnson et al., 2023a), converted to MEDS (McDermott et al., 2026). Patients are split at random into 90% for training and 10% for testing. Table 2 gives the size of both splits. The fused layout of ETHOS-flex takes 2.25 times fewer positions than the ETHOS tokenization of the same records, and 1.85 times fewer than that of ETHOS-t. 15 ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences                   
+
+> Train Test Patients 269,741 29,971 MEDS events 158.0M 17.7M Positions, ETHOS 324.7M 36.3M Positions, ETHOS-t 267.5M 29.9M Positions, ETHOS-flex 144.4M 16.1M ED visits (patients) 382,614 (184,916) 42,473 (20,588) Hospital admissions (patients) 388,254 (162,557) 42,977 (18,176) ICU stays (patients) 65,816 (45,846) 7,365 (5,074)
+> Table 2. Size of the training and test splits. Positions count the tokens of each tokenization’s timelines, without the static context. All tokenizations follow the preprocessing of ETHOS (Renc et al., 2025), which removes some codes, such as infusions and medication starts, so ETHOS-flex has fewer positions than there are MEDS events.
+
+Clinical outcome tasks. The six tasks follow ETHOS (Renc et al., 2024; 2025). At the end of ED triage, ED hospitalization 
+
+asks whether the ED visit leads to an inpatient admission: as in ETHOS, the observed label is the hospital stay that MIMIC-IV-ED links to the visit, and a generated trajectory counts as positive if it reaches an admission within three days, and 
+
+ED critical outcome whether the patient is admitted to the ICU or dies within 12 hours. At a hospital admission, hospital mortality asks whether the patient dies before discharge, and ICU admission whether the patient is admitted to the ICU before discharge, a death before reaching the ICU counting as positive. At an ICU admission, ICU mortality asks whether the patient dies before leaving the ICU. At a discharge alive, readmission asks whether the patient is readmitted or dies within 30 days. As in ETHOS, a discharge is excluded only if it directly follows a death. The 42,155 readmission samples exceed the 42,139 admissions that end alive by 16: 11 discharges follow an in-hospital death, overlapping stays add 7, and 2 admissions have no recorded discharge. Trajectories are generated up to the task’s window, and up to 30 days for the three tasks that start at an admission, which, as in ETHOS, are asked about the whole stay. 
+
+The first-day SOFA score. As in ETHOS (Renc et al., 2025), every ICU admission is followed by a SOFA token and the stay’s first-day SOFA score, discretized into ten equal-width bins over its range. This holds in all models, including those with continuous values. The score is computed over the first 24 hours of the stay but is recorded at the ICU admission, so a prompt ending within that period would read information about laboratory measurements that have not yet been recorded. Following ETHOS, the ICU mortality prompt ends before the score, which the model then generates. For the other prompts that end within the first 24 hours of an ICU stay, including all lab forecasting prompts, we retain the SOFA token but replace the recorded bin with one drawn from the model’s predicted distribution over the bins, given the history up to the SOFA token. Each trajectory draws its own bin, as it would if it generated the score. During training, as in ETHOS, the events of the first 24 hours can attend to the recorded score. 
+
+Lab forecasting. The four tasks use the SOFA-based thresholds for creatinine, bilirubin and platelets, and the normal range for white blood cells, following Hur et al. (2024) (Table 3). If none of a sample’s trajectories generates the target measurement within the forecasting window, we assign a uniform class distribution, retaining all samples in the evaluation. This fallback is rare: each model generates the target measurement in at least one trajectory for at least 99.4% of each task’s samples. The share of trajectories that generate it, and so contribute to a sample’s class distribution, is 46–74% per task for ETHOS, 45–72% for ETHOS-t and 50–77% for ETHOS-flex. 
+
+Lab result anticipation. The five tasks define four clinical value ranges—normal, mild, moderate and severe—using the thresholds of Wornow et al. (2023) (Table 3). MIMIC-IV records glucose in mg/dL, so we convert the published glucose thresholds from mmol/L. The prompt consists of all events before the target’s timestamp, followed by the results preceding the target at that timestamp, with their recorded codes and times but with values drawn from the model one at a time, each conditioned on the preceding draws. The target’s probabilities for the respective value ranges are read at its own position and averaged over 16 such draws. Conditional on the target carrying a value, the probability that it falls within a range with boundaries (a, b ] is computed from the value-flow cumulative distribution: 
+
+P (a < v ≤ b) = Φ( gθ′ (w(b))) − Φ( gθ′ (w(a))) , (21) where Φ is the standard normal cumulative distribution function. 16 ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+Task Measurement Unit Classes 
+
+Lab forecasting (mean value 24–36 hours after ICU admission) Creatinine Creatinine mg/dL < 1.2, 1.2 ≤ v < 2, 2 ≤ v < 3.5, 3.5 ≤ v < 5, ≥ 5
+
+Bilirubin Total bilirubin mg/dL < 1.2, 1.2 ≤ v < 2, 2 ≤ v < 6, 6 ≤ v < 12 , ≥ 12 
+
+Platelets Platelets 10 3/μ L ≥ 150 , 100 ≤ v < 150 , 50 ≤ v < 100 , 20 ≤ v < 50 , < 20 
+
+White blood cells White blood cells 10 3/μ L < 4, 4 ≤ v ≤ 12 , > 12 
+
+Lab result anticipation (next recorded result) Thrombocytopenia Platelets 10 3/μ L ≥ 150 , 100 ≤ v < 150 , 50 ≤ v < 100 , < 50 
+
+Hyperkalemia Potassium mmol/L ≤ 5.5, 5.5 < v ≤ 6, 6 < v ≤ 7, > 7
+
+Hypoglycemia Glucose mg/dL ≥ 70 .3, 63 .1 ≤ v < 70 .3, 54 .0 ≤ v < 63 .1, < 54 .0
+
+Hyponatremia Sodium mmol/L ≥ 135 , 130 ≤ v < 135 , 125 ≤ v < 130 , < 125 
+
+Anemia Hemoglobin g/dL ≥ 12 , 11 ≤ v < 12 , 7 ≤ v < 11 , < 7
+
+Table 3. Clinical value ranges for the laboratory tasks, ordered from normal to most severe, except for white blood cells, which are ordered as low, normal and high. Hemoglobin thresholds are expressed in g/dL, converted from the EHRSHOT thresholds in g/L, and glucose thresholds in mg/dL, converted from the EHRSHOT thresholds of 3.9, 3.5 and 3 mmol/L. 
+
+Evaluation samples. Every task is evaluated on all of its samples among the test patients. Table 4 gives the number of samples, patients and positive or per-class samples of every task. 
+
+Task Samples Patients Positives / classes ED hospitalization 42,472 20,588 20,333 ED critical outcome 42,472 20,588 2,490 Hospital mortality 42,977 18,176 838 ICU admission 42,977 18,176 6,806 ICU mortality 7,365 5,074 532 Readmission 42,155 17,824 9,224 Creatinine 3,612 2,790 2102/734/430/174/172 Bilirubin 997 868 584/133/177/54/49 Platelets 3,297 2,576 2077/693/402/107/18 White blood cells 3,281 2,566 139/1951/1191 Thrombocytopenia 317,410 23,065 240188/39315/22580/15327 Hyperkalemia 336,620 22,504 326857/5533/3022/1208 Hypoglycemia 292,074 22,581 285504/3544/1778/1248 Hyponatremia 319,527 22,435 271972/37472/8203/1880 Anemia 326,841 23,110 115691/47085/157458/6607 
+
+Table 4. Evaluation samples per task in the test split: positive samples for clinical outcomes and samples per clinical value range for lab forecasting and lab result anticipation, listed in the order of the respective value ranges (for white blood cells: low, normal, high). Hospital mortality and ICU admission samples are admissions, readmission samples discharges alive (Appendix B). ICU admission and readmission are composites that include death. 
+
+Temporal fidelity. For a positive sample, let x1, . . . , x M be the log 10 times, in days, at which the M trajectories that reach the outcome within the task’s horizon reach it, and y the log 10 true time. We use the fair CRPS estimator (Ferro, 2014), 
+
+CRPS = 1
+
+M
+
+> M
+
+X
+
+> m=1
+
+|xm − y| − 12M (M − 1) 
+
+> M
+
+X
+
+> m=1
+> M
+
+X
+
+> m′=1
+
+|xm − xm′ |, (22) which is unbiased for the CRPS of the model’s distribution of outcome times. The number of reaching trajectories M differs between models and samples. With the empirical distribution of the M times, which divides the second term by 2M 2, a model would be penalized for reaching the outcome in fewer trajectories, which AUROC already measures. Times below one minute, such as an outcome generated at the prediction time, are set to one minute before taking the logarithm. We compare models on the same samples: the positive samples whose true outcome lies within the task’s horizon and that every compared model reaches in at least two trajectories, as the estimator requires. Table 11 reports these samples, the share of positives each model reaches, and the CRPS per task. 17 ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+Bootstrap. We compute 95% percentile intervals from 1,000 patient-level Poisson bootstrap draws using a fixed seed. Each patient receives a Poisson(1) weight per draw, shared across all their samples, models and tasks. This ensures that comparisons use the same resamples and accounts for within-patient dependence. For model comparisons, we compute 
+
+paired differences : the AUROC difference between two models in each resample. We report the difference between their point estimates on the original test set and the 95% percentile interval of the 1,000 bootstrap differences. 
+
+## C. Main comparison 
+
+C.1. ETHOS reproduction and the ETHOS-t baseline 
+
+ETHOS-t differs from ETHOS (Renc et al., 2025) in its width, 512 instead of 768 (eight attention heads instead of twelve, of 64 dimensions each), and in its code tokens: each clinical code is a single token whose embedding is generated from the code’s description, where ETHOS splits a code into several tokens with learned embeddings. To separate these two changes, we train ETHOS with its original tokenization at both widths. In Table 5, ETHOS at width 512 against ETHOS-t isolates the tokenization, and against ETHOS at width 768, its last column, the width. At width 768, ETHOS has 47.5M parameters and takes 63.1 H200 GPU-hours to generate the outcome tasks, with 203.6 generation steps per trajectory, against 22.2M, 43.4 and 200.6 at width 512 (Table 1); it took 38.0 GPU-hours to train, against 29.2. All models use the training and inference setup of Section 4, and our reproduction differs from ETHOS only in how training windows are formed: ETHOS trains on contiguous windows of the concatenated records, in which events attend across patient boundaries, whereas we fill each window with whole patients and use FlexAttention (Dong et al., 2024) to mask attention between them. 
+
+C.2. Task-level results 
+
+Table 5 gives the clinical outcome AUROC per task and the macro AUROC per laboratory task of ETHOS, ETHOS-t and ETHOS-flex, and of ETHOS at width 768, with the mean over each task set and 95% patient-level bootstrap intervals. 
+
+Width 512 Width 768 Task ETHOS ETHOS-t ETHOS-flex ETHOS 
+
+Clinical outcome AUROC (MC) 
+
+ED hospitalization 0.939 .936–.942 0.933 .930–.936 0.942 .939–.944 0.940 .937–.942 
+
+ED critical outcome 0.929 .923–.935 0.930 .923–.936 0.941 .936–.946 0.939 .932–.944 
+
+Hospital mortality 0.904 .891–.916 0.905 .893–.916 0.935 .925–.943 0.900 .888–.912 
+
+ICU admission 0.928 .925–.932 0.927 .923–.930 0.929 .926–.933 0.931 .927–.934 
+
+Readmission 0.762 .755–.769 0.756 .748–.764 0.763 .755–.770 0.763 .756–.771 
+
+ICU mortality 0.880 .864–.895 0.882 .868–.897 0.887 .872–.902 0.879 .863–.895 
+
+Mean 0.890 .886–.894 0.889 .885–.893 0.899 .895–.903 0.892 .888–.896 
+
+Lab forecasting: macro AUROC 
+
+Creatinine 0.936 .931–.941 0.937 .932–.942 0.972 .968–.975 0.939 .934–.944 
+
+Bilirubin 0.886 .872–.900 0.893 .879–.906 0.937 .924–.950 0.886 .870–.902 
+
+Platelets 0.945 .939–.951 0.938 .922–.949 0.958 .943–.968 0.940 .924–.950 
+
+WBC 0.909 .898–.919 0.906 .894–.917 0.913 .901–.923 0.907 .895–.917 
+
+Mean 0.919 .914–.924 0.919 .912–.924 0.945 .939–.950 0.918 .911–.924 
+
+Lab result anticipation: macro AUROC 
+
+Thrombocytopenia 0.964 .962–.965 0.964 .962–.965 0.979 .978–.979 0.964 .962–.966 
+
+Hyperkalemia 0.873 .867–.879 0.871 .865–.877 0.888 .882–.894 0.874 .868–.880 
+
+Hypoglycemia 0.819 .811–.826 0.817 .809–.824 0.869 .864–.875 0.818 .810–.825 
+
+Hyponatremia 0.928 .925–.930 0.929 .926–.931 0.924 .921–.928 0.930 .927–.932 
+
+Anemia 0.937 .936–.938 0.936 .935–.938 0.938 .936–.939 0.938 .937–.939 
+
+Mean 0.904 .902–.906 0.903 .901–.905 0.920 .918–.921 0.905 .903–.907 
+
+Table 5. Main comparison: clinical outcome AUROC per task, and macro one-vs-rest AUROC per lab forecasting and lab result anticipation task, with the mean over each task set; each with its 95% patient-level bootstrap interval. Per row, the best value is in bold. 
+
+18 ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+C.3. Time to outcome 
+
+Figure 4 compares the times at which the trajectories of ETHOS and ETHOS-flex reach the outcome with the true times to the outcome. Both models closely reproduce the shape of the true distributions. To quantify the agreement, we compute the 1-Wasserstein distance W1 between the generated and true times on a log 10 scale, so that W1 is measured in orders of magnitude. Each of a sample’s M reaching trajectories is weighted by 1/M , so that every sample counts once, as among the true times. ETHOS-flex has the lower distance on four of the six tasks, ETHOS on hospital mortality and readmission. The largest difference occurs for ICU admission, where ETHOS places more mass within the first minutes than observed. The CRPS, which scores each sample’s generated times against its own true time rather than comparing the pooled distributions, gives a similar picture: ETHOS-flex has the lower CRPS on ED hospitalization, ED critical outcome and ICU admission, and both models are within the uncertainty on the other three tasks. 30 min 3 h 12 h Time to outcome n = 19,870       
+
+> W10.045 CRPS 0.142
+> W10.034 CRPS 0.139
+> ΔCRPS −0.003 [ −0.004, −0.003]
+
+ED hospitalization         
+
+> 30 min 3 h 12 h Time to outcome n = 2,243
+> W10.034 CRPS 0.124
+> W10.018 CRPS 0.116
+> ΔCRPS −0.008 [ −0.010, −0.005]
+
+ED critical outcome        
+
+> 1 h 6 h 3 d 30 d Time to outcome n = 652
+> W10.035 CRPS 0.263
+> W10.066 CRPS 0.264
+> ΔCRPS +0.001 [ −0.013, +0.016]
+
+Hospital mortality          
+
+> 1 min 30 min 6 h 3 d Time to outcome n = 6,585
+> W10.119 CRPS 0.412
+> W10.025 CRPS 0.403
+> ΔCRPS −0.009 [ −0.019, −0.001]
+
+ICU admission        
+
+> 1 min 30 min 12 h 1 wk Time to outcome n = 7,860
+> W10.036 CRPS 0.245
+> W10.053 CRPS 0.247
+> ΔCRPS +0.002 [ −0.003, +0.006]
+
+Readmission         
+
+> 30 min 3 h 1 d 1 wk Time to outcome n = 492
+> W10.063 CRPS 0.266
+> W10.041 CRPS 0.265
+> ΔCRPS −0.001 [ −0.017, +0.012]
+
+ICU mortality 
+
+true ETHOS ETHOS-fl ex 
+
+Figure 4. Timing of the generated outcomes for ETHOS and ETHOS-flex over the positive samples of each task: the distribution of the true times to the outcome (grey) and of the times at which the trajectories reach it, on a log time axis. Times below one minute are set to one minute. Only positive samples whose true outcome lies within the generation horizon and that both models reach in at least two trajectories are included; n per panel. Table 11 gives the share of positives each model reaches twice or more. W1: 1-Wasserstein distance between each model’s generated times and the true times, on log 10 time. CRPS: mean fair CRPS of each sample’s generated times against its true time, on log 10 days. For both, lower is better. ∆CRPS: ETHOS-flex minus ETHOS, with the 95% interval of the paired difference over patient-level bootstrap resamples. 
+
+C.4. Calibration 
+
+AUROC measures discrimination, not whether predicted probabilities can be read as risks. We therefore evaluate the calibration of the uncalibrated probabilities behind each task set (the share of trajectories reaching the outcome or class, and the predicted class probabilities for lab result anticipation) using the Brier score and the expected calibration error (ECE) over ten equal-width bins. For the multi-class laboratory tasks, the Brier score sums the squared error over classes, and the ECE is computed one-vs-rest and averaged over classes, as for the macro AUROC. ETHOS-flex is better calibrated 19 ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+than ETHOS on all three task sets, while ETHOS-t stays close to ETHOS (Table 6). On the clinical outcomes, ETHOS underestimates risk over much of the probability range, whereas ETHOS-flex stays closer to the diagonal, except on the two mortality tasks, where it overestimates high risks (Figure 5). 
+
+Brier score ECE (%) Outcome Forecasting Anticipation Outcome Forecasting Anticipation ETHOS 0.069 0.303 0.137 2.81 1.85 0.69 ETHOS-t 0.069 
+
+> .0003 to .0009
+
+0.302 
+
+> −.0046 to .0029
+
+0.137 
+
+> −.0000 to .0002
+
+2.90 
+
+> 0.01 to 0.19
+
+1.90 
+
+> −0.28 to 0.25
+
+0.73 
+
+> 0.03 to 0.06
+
+ETHOS-flex 0.068  
+
+> −.0015 to −.0005
+
+0.246  
+
+> −.0647 to −.0493
+
+0.127  
+
+> −.0115 to −.0096
+
+2.35  
+
+> −0.66 to −0.23
+
+1.48  
+
+> −0.68 to −0.06
+
+0.64  
+
+> −0.10 to −0.00
+
+Table 6. Calibration of the main comparison’s models without recalibration, averaged over the tasks of each set; lower is better. For the laboratory tasks, the Brier score is summed over classes and the ECE averaged one-vs-rest over classes. Below each Brier score and ECE of ETHOS-t and ETHOS-flex, the 95% interval of its paired difference from ETHOS over the same resamples of the test patients. 
+
+20 ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 0.0 0.5 1.0 Predicted probability 0.0 0.5 1.0 Observed frequency ECE 5.1% ECE 4.0% 
+
+ED hospitalization 
+
+0.0 0.5 1.0 Predicted probability 0.0 0.5 1.0 ECE 1.5% ECE 0.5% 
+
+ED critical outcome 
+
+0.0 0.5 1.0 Predicted probability 0.0 0.5 1.0 ECE 0.5% ECE 0.6% 
+
+Hospital mortality 
+
+0.0 0.5 1.0 Predicted probability 0.0 0.5 1.0 Observed frequency ECE 1.7% ECE 0.5% 
+
+ICU admission 
+
+0.0 0.5 1.0 Predicted probability 0.0 0.5 1.0 ECE 7.0% ECE 5.9% 
+
+Readmission 
+
+0.0 0.5 1.0 Predicted probability 0.0 0.5 1.0 ECE 1.0% ECE 2.6% 
+
+ICU mortality 
+
+ETHOS ETHOS-fl ex 
+
+Figure 5. Reliability diagrams of the clinical outcome tasks for ETHOS and ETHOS-flex. Point area is proportional to the share of samples in the bin. 
+
+21 ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+## D. Design choices from prior work 
+
+Beyond the overall layout and the representation of time and values, generative EHR models make a number of smaller design choices. We examine these choices one at a time, replacing individual components of ETHOS-flex with alternatives used in prior work. The alternatives cover the time and value inputs, the distributions used to generate times and values, and the ordering of the outputs. To reduce computational cost, all models in this section, including the ETHOS-flex reference, use a width of 256 instead of 512 and are trained for at most 100,000 optimizer steps, rather than 200,000. We also halve the learning-rate warmup and cosine-decay schedules to 2,500 and 50,000 steps, respectively. All other training and inference settings follow Section 4. In addition to AUROC, we report the temporal fidelity of generated outcomes using CRPS, as in Section 4.5. For each alternative, we compute its paired difference from the reference on the same bootstrap resamples (Appendix B). We test these differences against zero using their bootstrap standard errors and apply a Holm correction across the 12 alternatives within each metric. Since each model is trained with a single seed, these tests account for variation in the sampled test patients, but not variation across training runs. Full results are reported in Table 7. No alternative improves significantly on the reference in any metric, and none changes lab forecasting AUROC significantly. 
+
+Time input. We replace RoPE over event times with a sinusoidal encoding of age added to the input embedding, as used in Delphi-2M and SurvivEHR. This alternative reduces outcome AUROC by 0.014 and lab result anticipation AUROC by 0.006, while outcome-time CRPS increases by 0.016. 
+
+Value input. We consider three alternatives that inject a function of the per-code standardized value into the input embedding. The first, used in ESGPT, scales the code embedding directly by the standardized value. This reduces outcome AUROC by 0.013 and lab result anticipation AUROC by 0.002, while increasing CRPS by 0.006. A drawback of this approach is that the code embedding vanishes when the value equals the code-specific training mean, removing the code identity from the input. The second alternative, following xVal (Golkar et al., 2023), scales a separate number token rather than the code embedding. In a fused layout, this is equivalent to adding a shared direction scaled by the standardized value. This shared projection, also used by Al Attrach et al. (2025) and FlexTPP, performs comparably to the reference in AUROC, but increases CRPS by 0.006. The third alternative, used in SurvivEHR, scales a code-specific direction by the value; multivariateGPT similarly adds a code-specific function of the value. It performs comparably to the reference across all four metrics. Unlike the fixed encoding used by ETHOS-flex, all three alternatives require per-code normalization statistics estimated from the training cohort. 
+
+Time output. We examine four alternatives to the default time distribution. First, we remove the point mass at zero and model all gaps, including simultaneous events, using a flow over ln(∆ t + ϵ) as in FlexTPP, with ϵ = 10 −5 days. This reduces outcome AUROC by 0.011 and lab result anticipation AUROC by 0.005, while increasing CRPS by 0.015. Second, we replace the spline flow with a mixture of eight log-normal components, as proposed by Shchur et al. (2020) and offered by ESGPT, while retaining the point mass at zero. As with the spline parameters, the mixture weights, locations, and scales are predicted by MLP time from the hidden state and the predicted code. AUROC changes by at most 0.002, but CRPS increases by 0.009. The remaining two alternatives remove the dependence of the waiting-time distribution on the type of the next event. In Delphi-2M the waiting time is not conditioned on which event occurs next. Our first alternative follows this design while retaining the point mass and spline: the time distribution is predicted from the hidden state alone, 
+
+[logit π, θ ] = MLP time (h),
+
+and the code is still sampled first. The second alternative uses competing exponential waiting times, as in Delphi-2M. Each code has its own exponential waiting time, with its logit serving as the log rate; the next event is the one whose waiting time occurs first. The resulting gap is exponential with rate equal to the sum of the code-specific rates, tying the gap distribution directly to the code distribution rather than to a separate time network. We retain the point mass at zero in this alternative, whereas Delphi-2M masks simultaneous events in attention. Neither alternative produces a measurable change in AUROC. However, CRPS increases by 0.019 when the time distribution 22 ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+is independent of the code and by 0.034 with competing exponentials. Thus, all four time-output alternatives worsen the temporal fidelity of generated outcomes, while only removing the point mass at zero also reduces AUROC. 
+
+Value output. We replace the spline distribution over the signed logarithm of the value with a Gaussian over the same signed logarithm; prior models place it on per-code standardized values instead. This reduces outcome AUROC by 0.009 and lab result anticipation AUROC by 0.008, while increasing CRPS by 0.007. Removing the conditioning of the value distribution on the time gap, as in SurvivEHR and ESGPT, by contrast has no measurable effect on any metric. 
+
+Time and value output. We replace the spline distributions for both the gap and the value with FlexTPP’s spline, which in its implementation has a learned domain and affine tails. The value distribution remains defined over the signed logarithm of the value, as in ETHOS-flex. This change has no measurable effect on any of the four metrics. 
+
+Output order. ETHOS-flex predicts the code before the time gap, allowing the gap distribution to depend on the type of event being generated. FlexTPP, like most temporal point processes, uses the reverse order. In this alternative, the point mass and spline parameters for the gap are predicted from the hidden state alone, [logit π, θ ] = MLP time (h), as in the code-independent time output above, and the code is then sampled conditional on the generated gap. Specifically, we add a learned projection of the gap’s sinusoidal encoding to the hidden state: 
+
+p(c | ∆t, h ) = softmax c
+
+ E[c]⊤Wc
+
+ h + Wτ τ (∆ t) . (23) The value remains conditioned on both the code and the gap. Reversing the output order changes AUROC by at most 0.001, but increases CRPS by 0.011. 23 ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+Outcome Laboratory macro AUROC Outcome time Change from ETHOS-flex Used by AUROC (MC) Forecasting Anticipation CRPS ( ↓)ETHOS-flex (reference) 0.890 
+
+> .886–.894
+
+0.939 
+
+> .933–.944
+
+0.911 
+
+> .909–.913
+
+0.256 
+
+> .249–.263
+
+Time input 
+
+Sinusoidal encoding of the age added to the embedding, instead of RoPE 
+
+> Shmatko et al., 2025; Gadd et al., 2026
+
+−0.014  
+
+> −.017 to −.012
+
+−0.001 † 
+
+> −.005 to +.003
+
+−0.006  
+
+> −.006 to −.005
+
++0.016  
+
+> +.012 to +.021
+
+Value input 
+
+Shared linear projection of the standardized value added to the code embedding 
+
+> Al Attrach et al., 2025; Golkar et al., 2023; Draxler et al., 2025
+
+−0.002 †
+
+> −.004 to .000
+
+−0.002 † 
+
+> −.005 to +.001
+
+−0.001 †
+
+> −.001 to .000
+
++0.006  
+
+> +.003 to +.010
+
+Code-specific vector scaled by the standardized value added to the code embedding  
+
+> Gadd et al., 2026; Loza et al., 2025
+
+−0.003 † 
+
+> −.005 to −.001
+
+0.000 † 
+
+> −.003 to +.002
+
+0.000 † 
+
+> −.001 to +.001
+
++0.002 † 
+
+> −.002 to +.006
+
+Code embedding scaled by the standardized value  
+
+> McDermott et al., 2023
+
+−0.013  
+
+> −.016 to −.010
+
+−0.003 † 
+
+> −.006 to −.001
+
+−0.002  
+
+> −.003 to −.001
+
++0.006  
+
+> +.002 to +.010
+
+Time output 
+
+No point mass at zero: every gap modeled by the flow over 
+
+ln(∆ t + ϵ) 
+
+> Draxler et al., 2025
+
+−0.011  
+
+> −.013 to −.008
+
+−0.003 †
+
+> −.005 to .000
+
+−0.005  
+
+> −.006 to −.004
+
++0.015  
+
+> +.011 to +.019
+
+Log-normal mixture over the gap, instead of the spline flow 
+
+> Shchur et al., 2020; McDermott et al., 2023
+
+−0.002 † 
+
+> −.004 to +.001
+
+−0.002 † 
+
+> −.004 to +.001
+
++0.001 † 
+
+> .000 to +.002
+
++0.009  
+
+> +.005 to +.013
+
+Gap not conditioned on the code Shchur et al., 2020; Shmatko et al., 2025 
+
+−0.001 † 
+
+> −.003 to +.001
+
+0.000 † 
+
+> −.002 to +.002
+
+0.000 † 
+
+> −.001 to +.001
+
++0.019  
+
+> +.015 to +.023
+
+Competing exponentials: gap rate tied to the code logits, not conditioned on the code  
+
+> Shmatko et al., 2025
+
+−0.002 †
+
+> −.004 to .000
+
+0.000 † 
+
+> −.002 to +.002
+
+−0.001 †
+
+> −.002 to .000
+
++0.034  
+
+> +.030 to +.037
+
+Value output 
+
+Gaussian over the signed log of the value, instead of the spline 
+
+> Gadd et al., 2026; Loza et al., 2025; McDermott et al., 2023
+
+−0.009  
+
+> −.011 to −.006
+
+−0.003 † 
+
+> −.006 to −.001
+
+−0.008  
+
+> −.010 to −.007
+
++0.007  
+
+> +.004 to +.012
+
+Value not conditioned on the gap Gadd et al., 2026; McDermott et al., 2023 
+
+−0.001 † 
+
+> −.004 to +.001
+
++0.001 † 
+
+> −.001 to +.003
+
+−0.001 †
+
+> −.002 to .000
+
++0.003 † 
+
+> .000 to +.007
+
+Time and value output 
+
+FlexTPP’s spline, with learned domain and affine tails, for gap and value  
+
+> Draxler et al., 2025
+
+−0.001 † 
+
+> −.003 to +.001
+
++0.001 † 
+
+> −.002 to +.003
+
+0.000 † 
+
+> −.001 to +.001
+
++0.003 † 
+
+> −.001 to +.007
+
+Output order 
+
+Gap predicted before the code Draxler et al., 2025; Loza et al., 2025; Kang et al., 2026 
+
+−0.001 † 
+
+> −.003 to +.001
+
+0.000 † 
+
+> −.002 to +.003
+
+−0.001 †
+
+> −.002 to .000
+
++0.011  
+
+> +.007 to +.015
+
+Table 7. Design choices from prior work, each replacing one component of ETHOS-flex, at width 256. The reference row reports absolute performance; all other rows report paired differences from the reference. Outcome AUROC is averaged over the six clinical outcome tasks. Forecasting and Anticipation are the mean macro AUROCs over the laboratory forecasting and lab result anticipation tasks, respectively. The intervals below each estimate are 95% patient-level bootstrap intervals. Outcome-time CRPS measures the CRPS of generated times to outcome on the log 10 -days scale, averaged over the six outcome tasks and evaluated on positive samples for which all models reach the outcome in at least two trajectories (Section 4.5); lower values indicate better temporal fidelity. † indicates that the difference is not significant at the 5% level after Holm correction across the 12 alternatives of the corresponding metric. 
+
+24 ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+## E. Task-level results of the controlled experiments 
+
+Tables 8–10 give the task-level results of the value, time and layout experiments (Figure 3), one table per task set, with the mean over each task set and 95% patient-level bootstrap intervals. Figure 6 gives the temporal fidelity of the time experiment averaged over the outcome tasks, and Table 11 gives it per task, together with the positive samples it is computed on. Discrete, learned pos. Discrete, index RoPE Continuous 
+
+> Time input
+> −0.005 0+0.005
+> ΔCRPS vs. ETHOS
+> Time-to-outcome CRPS
+> Time output:
+> Discrete Continuous ETHOS-fl ex ETHOS
+
+Figure 6. Temporal fidelity of the time experiment: paired difference from ETHOS (orange line) in the fair CRPS of the generated log 10 
+
+times to the outcome (lower is better), averaged over the six clinical outcome tasks, against the time input, one line per time output; the ringed point is ETHOS-flex. Computed on the positives that every variant reaches in at least two trajectories (Table 11). Error bars are 95% patient-level bootstrap intervals of the paired difference. 
+
+25 ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+ED ED Hospital ICU ICU Variant hosp. critical mortality admission Readmission mortality Mean 
+
+Value experiment: value input, value output 
+
+None No output 0.939 
+
+> .936–.942
+
+0.928 
+
+> .922–.934
+
+0.905 
+
+> .893–.916
+
+0.925 
+
+> .922–.929
+
+0.762 
+
+> .754–.769
+
+0.866 
+
+> .849–.882
+
+0.887 
+
+> .883–.892
+
+Decile output 0.947 
+
+> .944–.949
+
+0.933 
+
+> .928–.938
+
+0.906 
+
+> .896–.915
+
+0.915 
+
+> .911–.919
+
+0.764 
+
+> .756–.771
+
+0.847 
+
+> .831–.864
+
+0.885 
+
+> .881–.889
+
+Continuous output 0.942 
+
+> .939–.945
+
+0.936 
+
+> .931–.941
+
+0.906 
+
+> .895–.916
+
+0.917 
+
+> .913–.921
+
+0.766 
+
+> .758–.773
+
+0.849 
+
+> .831–.867
+
+0.886 
+
+> .882–.890
+
+Discrete decile Decile output 0.948 
+
+> .945–.950
+
+0.940 
+
+> .935–.946
+
+0.929 
+
+> .919–.938
+
+0.930 
+
+> .927–.934
+
+0.766 
+
+> .758–.773
+
+0.897 
+
+> .883–.911
+
+0.902 
+
+> .898–.905
+
+Continuous output 0.945 
+
+> .942–.947
+
+0.938 
+
+> .933–.944
+
+0.939 
+
+> .932–.947
+
+0.927 
+
+> .924–.931
+
+0.765 
+
+> .757–.773
+
+0.890 
+
+> .876–.905
+
+0.901 
+
+> .897–.904
+
+Continuous value Decile output 0.943 
+
+> .940–.945
+
+0.925 
+
+> .918–.932
+
+0.909 
+
+> .898–.920
+
+0.930 
+
+> .926–.933
+
+0.766 
+
+> .758–.773
+
+0.881 
+
+> .864–.896
+
+0.892 
+
+> .888–.896
+
+Continuous output 0.942 
+
+> .939–.944
+
+0.941 
+
+> .936–.946
+
+0.935 
+
+> .925–.943
+
+0.929 
+
+> .926–.933
+
+0.763 
+
+> .755–.770
+
+0.887 
+
+> .872–.902
+
+0.899 
+
+> .895–.903
+
+Time experiment: time input, time output 
+
+Discrete, learned pos. Discrete output 0.939 
+
+> .936–.942
+
+0.938 
+
+> .933–.943
+
+0.924 
+
+> .913–.933
+
+0.930 
+
+> .926–.933
+
+0.759 
+
+> .752–.767
+
+0.889 
+
+> .875–.903
+
+0.896 
+
+> .893–.900
+
+Continuous output 0.940 
+
+> .937–.943
+
+0.938 
+
+> .932–.943
+
+0.921 
+
+> .910–.931
+
+0.929 
+
+> .925–.933
+
+0.758 
+
+> .750–.765
+
+0.883 
+
+> .866–.899
+
+0.895 
+
+> .890–.899
+
+Discrete, index RoPE Discrete output 0.932 
+
+> .929–.935
+
+0.933 
+
+> .927–.939
+
+0.929 
+
+> .919–.938
+
+0.930 
+
+> .926–.933
+
+0.758 
+
+> .750–.765
+
+0.892 
+
+> .878–.906
+
+0.895 
+
+> .892–.899
+
+Continuous output 0.940 
+
+> .937–.943
+
+0.941 
+
+> .935–.946
+
+0.933 
+
+> .924–.941
+
+0.930 
+
+> .927–.934
+
+0.765 
+
+> .757–.773
+
+0.883 
+
+> .869–.898
+
+0.899 
+
+> .895–.902
+
+Continuous Discrete output 0.950 
+
+> .948–.953
+
+0.943 
+
+> .938–.948
+
+0.925 
+
+> .914–.936
+
+0.930 
+
+> .926–.933
+
+0.772 
+
+> .765–.780
+
+0.892 
+
+> .877–.906
+
+0.902 
+
+> .898–.906
+
+Continuous output 0.942 
+
+> .939–.944
+
+0.941 
+
+> .936–.946
+
+0.935 
+
+> .925–.943
+
+0.929 
+
+> .926–.933
+
+0.763 
+
+> .755–.770
+
+0.887 
+
+> .872–.902
+
+0.899 
+
+> .895–.903
+
+Layout experiment: representation of time and values, event layout 
+
+Discrete Factorized 0.930 
+
+> .927–.933
+
+0.926 
+
+> .920–.933
+
+0.906 
+
+> .893–.917
+
+0.927 
+
+> .923–.931
+
+0.756 
+
+> .748–.763
+
+0.879 
+
+> .863–.894
+
+0.887 
+
+> .883–.891
+
+Fused, history matched 0.938 
+
+> .935–.941
+
+0.935 
+
+> .929–.941
+
+0.923 
+
+> .914–.933
+
+0.930 
+
+> .926–.934
+
+0.757 
+
+> .749–.765
+
+0.885 
+
+> .870–.900
+
+0.895 
+
+> .891–.898
+
+Fused, full history 0.940 
+
+> .938–.943
+
+0.935 
+
+> .930–.941
+
+0.924 
+
+> .913–.934
+
+0.929 
+
+> .925–.933
+
+0.761 
+
+> .753–.768
+
+0.893 
+
+> .879–.907
+
+0.897 
+
+> .893–.901
+
+Continuous Factorized 0.926 
+
+> .923–.930
+
+0.932 
+
+> .926–.938
+
+0.903 
+
+> .893–.912
+
+0.904 
+
+> .900–.909
+
+0.733 
+
+> .726–.741
+
+0.741 
+
+> .716–.762
+
+0.857 
+
+> .851–.862
+
+Fused, history matched 0.948 
+
+> .946–.951
+
+0.945 
+
+> .940–.949
+
+0.924 
+
+> .914–.934
+
+0.929 
+
+> .925–.933
+
+0.768 
+
+> .760–.775
+
+0.889 
+
+> .875–.904
+
+0.901 
+
+> .897–.904
+
+Fused, full history 0.942 
+
+> .939–.944
+
+0.941 
+
+> .936–.946
+
+0.935 
+
+> .925–.943
+
+0.929 
+
+> .926–.933
+
+0.763 
+
+> .755–.770
+
+0.887 
+
+> .872–.902
+
+0.899 
+
+> .895–.903
+
+Table 8. Controlled experiments: clinical outcome AUROC (MC) per task, and its mean over the tasks, each with its 95% patient-level bootstrap interval, for the value, time and layout experiments (Figure 3a–c). The best value of each experiment is in bold. The laboratory tables (Tables 9 and 10) leave out the value variant without a value output, which cannot answer these tasks. 
+
+26 ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+Variant Creatinine Bilirubin Platelets White blood cells Mean 
+
+Value experiment: value input, value output 
+
+None Decile output 0.856 
+
+> .846–.865
+
+0.818 
+
+> .798–.836
+
+0.826 
+
+> .801–.845
+
+0.739 
+
+> .720–.758
+
+0.810 
+
+> .800–.819
+
+Continuous output 0.866 
+
+> .856–.876
+
+0.811 
+
+> .787–.834
+
+0.837 
+
+> .816–.854
+
+0.754 
+
+> .735–.773
+
+0.817 
+
+> .807–.827
+
+Discrete decile Decile output 0.940 
+
+> .934–.944
+
+0.890 
+
+> .876–.904
+
+0.939 
+
+> .924–.950
+
+0.911 
+
+> .899–.921
+
+0.920 
+
+> .914–.926
+
+Continuous output 0.959 
+
+> .954–.963
+
+0.897 
+
+> .882–.911
+
+0.948 
+
+> .927–.961
+
+0.912 
+
+> .901–.921
+
+0.929 
+
+> .922–.935
+
+Continuous value Decile output 0.939 
+
+> .934–.944
+
+0.893 
+
+> .879–.907
+
+0.951 
+
+> .945–.955
+
+0.912 
+
+> .901–.921
+
+0.924 
+
+> .919–.928
+
+Continuous output 0.972 
+
+> .968–.975
+
+0.937 
+
+> .924–.950
+
+0.958 
+
+> .943–.968
+
+0.913 
+
+> .901–.923
+
+0.945 
+
+> .939–.950
+
+Time experiment: time input, time output 
+
+Discrete, learned pos. Discrete output 0.970 
+
+> .966–.973
+
+0.936 
+
+> .922–.948
+
+0.959 
+
+> .944–.968
+
+0.911 
+
+> .899–.921
+
+0.944 
+
+> .938–.949
+
+Continuous output 0.969 
+
+> .965–.973
+
+0.939 
+
+> .927–.950
+
+0.961 
+
+> .946–.969
+
+0.914 
+
+> .903–.923
+
+0.945 
+
+> .940–.951
+
+Discrete, index RoPE Discrete output 0.969 
+
+> .965–.973
+
+0.941 
+
+> .928–.953
+
+0.958 
+
+> .943–.967
+
+0.913 
+
+> .901–.923
+
+0.945 
+
+> .940–.950
+
+Continuous output 0.971 
+
+> .966–.974
+
+0.942 
+
+> .929–.955
+
+0.959 
+
+> .945–.968
+
+0.915 
+
+> .904–.924
+
+0.947 
+
+> .941–.952
+
+Continuous Discrete output 0.970 
+
+> .966–.974
+
+0.942 
+
+> .931–.952
+
+0.960 
+
+> .945–.968
+
+0.914 
+
+> .903–.923
+
+0.946 
+
+> .941–.951
+
+Continuous output 0.972 
+
+> .968–.975
+
+0.937 
+
+> .924–.950
+
+0.958 
+
+> .943–.968
+
+0.913 
+
+> .901–.923
+
+0.945 
+
+> .939–.950
+
+Layout experiment: representation of time and values, event layout 
+
+Discrete Factorized 0.938 
+
+> .933–.943
+
+0.890 
+
+> .876–.903
+
+0.930 
+
+> .911–.945
+
+0.906 
+
+> .894–.916
+
+0.916 
+
+> .909–.922
+
+Fused, history matched 0.939 
+
+> .934–.944
+
+0.883 
+
+> .867–.897
+
+0.944 
+
+> .938–.950
+
+0.911 
+
+> .899–.920
+
+0.919 
+
+> .914–.924
+
+Fused, full history 0.937 
+
+> .932–.942
+
+0.891 
+
+> .878–.905
+
+0.937 
+
+> .922–.948
+
+0.908 
+
+> .896–.918
+
+0.918 
+
+> .912–.924
+
+Continuous Factorized 0.947 
+
+> .940–.954
+
+0.915 
+
+> .900–.929
+
+0.940 
+
+> .924–.951
+
+0.881 
+
+> .866–.894
+
+0.921 
+
+> .914–.927
+
+Fused, history matched 0.969 
+
+> .965–.974
+
+0.935 
+
+> .921–.948
+
+0.964 
+
+> .959–.968
+
+0.911 
+
+> .900–.921
+
+0.945 
+
+> .940–.949
+
+Fused, full history 0.972 
+
+> .968–.975
+
+0.937 
+
+> .924–.950
+
+0.958 
+
+> .943–.968
+
+0.913 
+
+> .901–.923
+
+0.945 
+
+> .939–.950
+
+Table 9. Controlled experiments: macro one-vs-rest AUROC per lab forecasting task, and its mean over the tasks, each with its 95% patient-level bootstrap interval, for the value, time and layout experiments (Figure 3a–c). The best value of each experiment is in bold. 
+
+27 ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+Thrombo- Hyper- Hypo- Hypo-Variant cytopenia kalemia glycemia natremia Anemia Mean 
+
+Value experiment: value input, value output 
+
+None Decile output 0.868 
+
+> .863–.873
+
+0.826 
+
+> .819–.833
+
+0.686 
+
+> .675–.698
+
+0.837 
+
+> .831–.843
+
+0.836 
+
+> .832–.839
+
+0.811 
+
+> .807–.814
+
+Continuous output 0.870 
+
+> .864–.876
+
+0.864 
+
+> .859–.870
+
+0.773 
+
+> .762–.782
+
+0.843 
+
+> .837–.849
+
+0.836 
+
+> .833–.839
+
+0.837 
+
+> .834–.840
+
+Discrete decile Decile output 0.964 
+
+> .962–.966
+
+0.869 
+
+> .864–.875
+
+0.814 
+
+> .806–.822
+
+0.929 
+
+> .926–.931
+
+0.935 
+
+> .934–.936
+
+0.902 
+
+> .900–.904
+
+Continuous output 0.972 
+
+> .971–.973
+
+0.889 
+
+> .884–.895
+
+0.869 
+
+> .863–.874
+
+0.931 
+
+> .928–.934
+
+0.938 
+
+> .937–.939
+
+0.920 
+
+> .918–.921
+
+Continuous value Decile output 0.966 
+
+> .964–.968
+
+0.836 
+
+> .829–.842
+
+0.812 
+
+> .804–.820
+
+0.914 
+
+> .910–.918
+
+0.933 
+
+> .932–.934
+
+0.892 
+
+> .890–.894
+
+Continuous output 0.979 
+
+> .978–.979
+
+0.888 
+
+> .882–.894
+
+0.869 
+
+> .864–.875
+
+0.924 
+
+> .921–.928
+
+0.938 
+
+> .936–.939
+
+0.920 
+
+> .918–.921
+
+Time experiment: time input, time output 
+
+Discrete, learned pos. Discrete output 0.978 
+
+> .978–.979
+
+0.887 
+
+> .881–.892
+
+0.869 
+
+> .863–.875
+
+0.924 
+
+> .920–.927
+
+0.937 
+
+> .936–.938
+
+0.919 
+
+> .917–.921
+
+Continuous output 0.978 
+
+> .978–.979
+
+0.885 
+
+> .879–.891
+
+0.868 
+
+> .862–.873
+
+0.924 
+
+> .919–.927
+
+0.937 
+
+> .935–.938
+
+0.918 
+
+> .916–.920
+
+Discrete, index RoPE Discrete output 0.978 
+
+> .978–.979
+
+0.888 
+
+> .883–.894
+
+0.868 
+
+> .863–.874
+
+0.925 
+
+> .921–.928
+
+0.937 
+
+> .936–.938
+
+0.919 
+
+> .917–.921
+
+Continuous output 0.978 
+
+> .978–.979
+
+0.888 
+
+> .882–.894
+
+0.870 
+
+> .864–.875
+
+0.924 
+
+> .921–.928
+
+0.937 
+
+> .936–.939
+
+0.920 
+
+> .917–.921
+
+Continuous Discrete output 0.979 
+
+> .978–.979
+
+0.888 
+
+> .882–.894
+
+0.872 
+
+> .866–.877
+
+0.927 
+
+> .923–.930
+
+0.938 
+
+> .936–.939
+
+0.920 
+
+> .919–.922
+
+Continuous output 0.979 
+
+> .978–.979
+
+0.888 
+
+> .882–.894
+
+0.869 
+
+> .864–.875
+
+0.924 
+
+> .921–.928
+
+0.938 
+
+> .936–.939
+
+0.920 
+
+> .918–.921
+
+Layout experiment: representation of time and values, event layout 
+
+Discrete Factorized 0.964 
+
+> .962–.965
+
+0.870 
+
+> .864–.876
+
+0.818 
+
+> .811–.826
+
+0.929 
+
+> .926–.931
+
+0.936 
+
+> .935–.937
+
+0.903 
+
+> .901–.905
+
+Fused, history matched 0.964 
+
+> .962–.965
+
+0.869 
+
+> .863–.875
+
+0.811 
+
+> .803–.819
+
+0.929 
+
+> .926–.931
+
+0.935 
+
+> .934–.936
+
+0.901 
+
+> .899–.903
+
+Fused, full history 0.964 
+
+> .962–.965
+
+0.869 
+
+> .863–.875
+
+0.812 
+
+> .804–.820
+
+0.929 
+
+> .926–.932
+
+0.936 
+
+> .935–.937
+
+0.902 
+
+> .900–.904
+
+Continuous Factorized 0.979 
+
+> .978–.979
+
+0.887 
+
+> .881–.893
+
+0.871 
+
+> .865–.876
+
+0.923 
+
+> .919–.926
+
+0.938 
+
+> .937–.939
+
+0.919 
+
+> .918–.921
+
+Fused, history matched 0.979 
+
+> .978–.979
+
+0.891 
+
+> .885–.896
+
+0.870 
+
+> .864–.875
+
+0.924 
+
+> .920–.927
+
+0.937 
+
+> .936–.939
+
+0.920 
+
+> .918–.922
+
+Fused, full history 0.979 
+
+> .978–.979
+
+0.888 
+
+> .882–.894
+
+0.869 
+
+> .864–.875
+
+0.924 
+
+> .921–.928
+
+0.938 
+
+> .936–.939
+
+0.920 
+
+> .918–.921
+
+Table 10. Controlled experiments: macro one-vs-rest AUROC per lab result anticipation task, and its mean over the tasks, each with its 95% patient-level bootstrap interval, for the value, time and layout experiments (Figure 3a–c). The best value of each experiment is in bold. 
+
+28 ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences 
+
+ED ED Hospital ICU ICU hosp. critical mortality admission Readmission mortality Mean 
+
+Positive samples 
+
+With true outcome within the horizon 20,276 2,490 792 6,782 9,224 528 –Reached by every model twice or more (scored) 19,530 2,155 595 6,474 7,373 472 –
+
+Share of positives within the horizon that the model reaches twice or more (%) 
+
+ETHOS 98.6 91.2 84.3 97.9 88.2 94.9 92.5 Discrete, learned pos. Discrete output 98.7 94.3 88.9 98.3 87.7 95.1 93.8 Continuous output 99.2 94.6 87.1 98.6 88.3 94.1 93.6 Discrete, index RoPE Discrete output 97.5 93.2 90.8 98.5 86.1 97.3 93.9 Continuous output 99.0 95.1 91.0 98.5 89.9 97.3 95.1 Continuous Discrete output 99.5 95.1 88.9 98.5 92.9 95.5 95.1 Continuous output 98.8 95.2 92.0 98.4 89.3 96.4 95.0 
+
+Trajectories reaching the outcome per scored sample (mean of 100) 
+
+ETHOS 78.6 47.5 25.9 58.8 38.9 30.4 46.7 Discrete, learned pos. Discrete output 79.1 53.4 31.5 61.2 39.1 35.4 50.0 Continuous output 80.0 52.6 28.4 61.0 38.7 33.6 49.0 Discrete, index RoPE Discrete output 77.9 53.2 34.4 61.3 37.8 40.0 50.8 Continuous output 81.7 54.0 36.6 62.0 42.1 41.5 53.0 Continuous Discrete output 83.2 53.2 32.9 60.9 43.9 34.2 51.4 Continuous output 81.9 56.5 38.6 62.0 42.4 43.5 54.2 
+
+CRPS on log 10 days ( ↓)
+
+ETHOS 0.142 0.124 0.264 0.411 0.243 0.265 0.242 Discrete, learned pos. Discrete output 0.142 0.121 0.274 0.415 0.245 0.269 0.244 Continuous output 0.144 0.120 0.259 0.406 0.247 0.269 0.241 Discrete, index RoPE Discrete output 0.143 0.121 0.266 0.412 0.244 0.276 0.243 Continuous output 0.142 0.119 0.260 0.405 0.240 0.266 0.238 Continuous Discrete output 0.137 0.118 0.260 0.408 0.242 0.264 0.238 Continuous output 0.138 0.116 0.263 0.401 0.242 0.264 0.238 
+
+Table 11. Temporal fidelity of the time experiment (Section 4.5), by time input and time output, with ETHOS for reference. The continuous time input with the continuous output is ETHOS-flex. For each positive sample, the fair CRPS compares the times at which its trajectories reach the outcome with the true time. It is averaged over the scored samples, those that every model reaches within the horizon in at least two trajectories. For ED hospitalization, 57 of the 20,333 positives (Table 4) have no admission within the horizon, as MIMIC-IV records their linked admission before the ED registration, inside the prompt. 
+
+29
