@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-08</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-14</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 7 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 3 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>4</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
     <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>3</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-08 04:14:02 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-14 08:29:48 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,9 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日共筛出 7 篇论文，精读 4 篇、速读 3 篇；其中两篇 9.0 分并列最高，主题集中在结构方程建模与事件生成建模。</p>
-<p>最值得看的是《Point Process Structural Equation Models》和《Competing Event World Models》：前者把点过程与结构方程结合，后者让自回归生成模型能够对“何时做、做什么”这类干预作出响应。</p>
-<p>普通读者可以先从这两篇 9.0 分论文入手，再按兴趣选读时间漂移、不规则多变量时序等 6~7 分的速读文章。</p>
+<p>今日筛选 3 篇时间序列前沿速读，全部聚焦不规则采样与连续时间建模。最值得看的是 ManiDF 的流形畸变场思路与 cNODE 将连续时间 ODE 融入 Transformer 做脓毒症早期预警。普通读者可先读 cNODE 了解临床应用，再回看两篇方法论文对比建模差异。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -80,12 +78,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">4 篇</strong>
+    <strong class="dpr-home-dashboard-count">0 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Point Process Structural Equation Models">Point Process Structural Equation Models</span></li><li><span class="dpr-home-dashboard-paper-title" title="Competing Event World Models: Autoregressive Generation Under Interventions on When and What to Do">Competing Event World Models: Autoregressive Generation Under Interventions on When and What to Do</span></li><li><span class="dpr-home-dashboard-paper-title" title="ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences">ETHOS-flex: Autoregressive Generation of Irregular, Mixed-Type Clinical Event Sequences</span></li></ul>
+<p class="dpr-home-dashboard-empty">今日暂无推荐。</p>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">tpp-es <strong>4</strong></span></div>
+
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -96,7 +94,7 @@
     <strong class="dpr-home-dashboard-count">3 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="If You Catch My Drift: Understanding Temporal Shift in Neural Risk Prediction">If You Catch My Drift: Understanding Temporal Shift in Neural Risk Prediction</span></li><li><span class="dpr-home-dashboard-paper-title" title="IRMA: Irregular Multivariate Time Series Forecasting and Classification with Transformers">IRMA: Irregular Multivariate Time Series Forecasting and Classification with Transformers</span></li><li><span class="dpr-home-dashboard-paper-title" title="A Health Trajectory Model with Language-Informed Data Assimilation">A Health Trajectory Model with Language-Informed Data Assimilation</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="ManiDF: A Manifold Distortion Field for Irregular Multivariate Time Series Forecasting">ManiDF: A Manifold Distortion Field for Irregular Multivariate Time Series Forecasting</span></li><li><span class="dpr-home-dashboard-paper-title" title="Generative Clustering of Irregularly Sampled Time Series with Latent ODEs">Generative Clustering of Irregularly Sampled Time Series with Latent ODEs</span></li><li><span class="dpr-home-dashboard-paper-title" title="cNODE: A Continuous-Time Neural ODE Transformer for Early Sepsis Prediction">cNODE: A Continuous-Time Neural ODE Transformer for Early Sepsis Prediction</span></li></ul>
   </div>
   <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">tpp-es <strong>3</strong></span></div>
 </section>

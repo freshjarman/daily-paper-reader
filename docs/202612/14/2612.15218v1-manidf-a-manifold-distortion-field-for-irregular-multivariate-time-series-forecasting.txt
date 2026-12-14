@@ -1,0 +1,1851 @@
+ManiDF: A Manifold Distortion Field for Irregular Multivariate Time Series
+Forecasting
+Weijie Zhu1,2, Bin Xu1, Zezhi Shao1, Chengqing Yu1, Yongjun Xu1,2, Fei Wang1,2∗
+1State Key Laboratory of AI Safety, Institute of Computing Technology,
+Chinese Academy of Sciences, Beijing, China
+2University of Chinese Academy of Sciences, Beijing, China
+{zhuweijie26s, xubin, shaozezhi, yuchengqing, xyj, wangfei}@ict.ac.cn
+Abstract
+Irregular Multivariate Time Series (IMTS) forecasting is crit-
+ical yet challenging due to irregular missing patterns induced
+by extensive missing values. Such irregularity breaks the tem-
+poral uniformity of the manifold trajectory and distorts its
+underlying geometry, a phenomenon we formally define as
+Series-Level Manifold Distortion. Existing approaches pre-
+dominantly rely on Temporal Representation Construction
+(TRC), including direct interpolation and alignment-based
+strategies, to force irregular observations onto a unified grid.
+However, our theoretical analysis proves that under large sam-
+pling gaps, finite-step TRC cannot preserve semantic consis-
+tency. To address this, we propose ManiDF (Manifold Dis-
+tortion Field), a novel framework that shifts the paradigm
+from implicit masking to explicit distortion-aware restoration.
+Specifically, ManiDF estimates geometric disruption at two
+complementary granularities: Step-level Distortion (measur-
+ing global slice integrity) and Variable-level Distortion (cap-
+turing local channel reliability). We then design a distortion-
+aware mechanism that injects step-level distortion into tem-
+poral embeddings to guide manifold restoration and utilizes
+variable-level distortion to weight the aggregation across
+variables, thereby suppressing unreliable observations. Ex-
+tensive experiments on real-world benchmarks demonstrate
+that ManiDF significantly outperforms state-of-the-art base-
+lines, validating its effectiveness in recovering intrinsic se-
+mantics from highly distorted data. Our code is available at
+https://github.com/ICT-Weijie/ManiDF.
+Introduction
+Time series are widely used in healthcare, biomechanics,
+climate science, and astronomy (Engle and Russell 1998;
+De Brouwer et al. 2019; Rubanova, Chen, and Duvenaud
+2019; Shukla and Marlin 2019; Xu et al. 2026), with appli-
+cations such as wind speed forecasting (Yu and Mi 2027). Ir-
+regular multivariate time series (IMTS) exhibit non-uniform
+sampling, structured missingness, and cross-variable asyn-
+chrony, making irregular multivariate time series forecasting
+(IMTSF) (Che et al. 2018) difficult to model faithfully.
+To handle such irregular observations, existing methods
+generally resort to Temporal Representation Construction
+(TRC), which first converts raw asynchronous observations
+into unified model-consumable representations and then per-
+∗Corresponding author.
+Manifold
+Distortion Field
+Incorporating
+Available points
+Missing points
+Variable 1
+Variable 2
+Variable n
+Distorted Manifold
+Interpolated points
+ManiDF (Our Method)
+Variable 1
+Variable 2
+Variable n
+( a )
+( b )
+( c )
+Inconsistent points
+Distorted Manifold
+Progressively Distorted Manifold
+United 
+Time Grid
+Incorporating
+Traditional Methods 
+TRC
+Variable 1
+Variable 2
+Variable n
+( d )
+( e )
+( f )
+Restored Manifold
+Semantics Space
+Semantics Space
+Semantically Inconsistent 
+Semantically Consistent 
+Figure 1: Comparison showing that our explicit distortion
+restoration preserves semantic consistency, whereas TRC
+distorts manifold progressively.
+forms forecasting. TRC strategies include Direct Imputa-
+tion (Che et al. 2018; Rubanova, Chen, and Duvenaud 2019;
+Biloš et al. 2021; Jhin et al. 2021, 2022; Schirmer et al.
+2022; Zhou et al. 2026), which fills missing values via
+zero-padding, decay, or interpolation, and Alignment-based
+Strategies (Zhang et al. 2024; Yalavarthi et al. 2024; Liu,
+Cao, and Chen 2025; Zhou et al. 2026), which organize asyn-
+chronous observations into unified grids, patches, or aggre-
+gated representations. However, when missing rates in real-
+world IMTS exceed 90%, as in MIMIC-III (Zhang et al. 2024)
+and USHCN (Menne, Williams, and Vose 2016), the TRC
+paradigm may introduce pseudo-temporal steps and synthetic
+cross-variable synchronization, as illustrated in Figure 1.
+This leads to a natural question: Does force-fitting highly
+sparse IMTS onto a unified temporal representation compro-
+mise the latent semantic space?
+To address this, inspired by the manifold hypothe-
+sis (Bonet, Drumetz, and Courty 2025; Oh, Lim, and Kim
+2026), we view a regular time series as ideal uniform sam-
+ples along a latent trajectory. In IMTS, irregular missing
+patterns perturb this trajectory and form what we define as
+Series-Level Manifold Distortion. Figure 2, visualized using
+phase-space reconstruction (PSR) (Hu et al. 2024), shows
+that the ground truth forms a well-spread distorted mani-
+fold, whereas APN compresses it into a dense central re-
+gion, indicating manifold collapse under TRC. In contrast,
+arXiv:2612.15218v1  [cs.AI]  9 Dec 2026
+
+
+Figure 2: Manifold visualization via PSR and density distributions for Ground Truth, APN, and ManiDF on MIMIC and USHCN.
+ManiDF better preserves the geometric spread of the dis-
+torted manifold. Based on this, we analyze the suitability
+of TRC and prove that finite-step TRC incurs unavoidable
+distortion that grows with the maximal sampling gap un-
+der irregular sampling. Therefore, irregular missing patterns
+constitute informative structure rather than noise, and the re-
+sulting Series-Level Manifold Distortion should be explicitly
+modeled.
+Resolving this distortion confronts two fundamental
+dilemmas: (1) Distortion quantification dilemma with-
+out reconstruction. Fundamentally, this manifold distor-
+tion causes an entire disruption of the sequence’s seman-
+tics. However, employing TRC would inevitably introduce
+artificial pseudo-temporal steps. Thus, we must capture such
+intrinsic deformation directly from sparse, raw observations.
+(2) Learning dilemma for distortion integration. Even if
+quantified, adaptively incorporating this distortion informa-
+tion into representation learning remains formidable. A fore-
+caster must identify which sparse observations carry infor-
+mation about future values.
+Motivated by these challenges, we propose ManiDF
+(Manifold Distortion Field for irregular time series forecast-
+ing), which explicitly models and restores manifold distortion
+rather than force-aligning irregular observations via TRC.
+Figure 1 highlights this contrast: ManiDF explicitly restores
+distorted manifolds to preserve semantic consistency, while
+TRC-style construction can progressively distort manifolds
+and break semantic consistency.
+This novel framework tackles the aforementioned dilem-
+mas through two core designs: (1) To resolve the distortion
+quantification dilemma, we introduce an explicit Manifold
+Distortion Field. It decomposes the geometric disruption in-
+duced by irregular missing patterns into two complemen-
+tary forms, step-level and variable-level distortions, thereby
+characterizing series-level semantic disruption across tem-
+poral and variable dimensions, instead of relying on TRC.
+(2) To resolve the distortion integration dilemma, we design
+a Distortion-Aware Representation and Aggregation Mech-
+anism. This utilizes step-level distortion during temporal
+encoding for representation restoration and variable-level
+distortion during variable aggregation for weighted down-
+sampling, adaptively regulating the contribution of distinct
+observations to the final semantic representation under cross-
+variable asynchronous conditions.
+Our major contributions are summarized as follows:
+• We formalize Series-Level Manifold Distortion, a new
+phenomenon in IMTS where irregular missing patterns
+affect the latent semantic space, and prove the limitations
+of the TRC paradigm. Accordingly, we propose a new
+paradigm that explicitly restores distorted semantics.
+• We propose ManiDF, a novel framework that constructs a
+computable Manifold Distortion Field to decompose geo-
+metric disruption into step-level and variable-level distor-
+tions, and leverages them in distortion-aware embedding
+and aggregation to restore distorted manifold semantics.
+• We conduct extensive experiments on real-world bench-
+marks, showing that ManiDF consistently outperforms
+state-of-the-art baselines and effectively restores intrinsic
+semantics from complex missing patterns.
+Related Works
+Irregular Multivariate Time Series Forecasting
+Universal
+forecasting
+corpora
+balance
+temporal
+pat-
+terns (Shao et al. 2025; Li et al. 2026). Within an irregular
+multivariate time series, non-uniform sampling, structured
+missingness (Yu et al. 2025), and inter-variable asynchrony
+make standard grid-based models difficult to apply directly.
+Existing approaches to IMTS forecasting fall into two broad
+groups. (i) Direct Imputation. GRU-D (Che et al. 2018)
+imputes missing values by decaying the last observation to-
+ward the empirical mean according to elapsed time, while
+other methods align asynchronous observations onto unified
+grids through zero-padding (Zhou et al. 2026). To model con-
+tinuous temporal dynamics, Neural ODE-based approaches
+(Rubanova, Chen, and Duvenaud 2019; Biloš et al. 2021;
+Jhin et al. 2021, 2022; Schirmer et al. 2022) parameter-
+ize latent states as continuous functions of time, thereby
+bridging sparse observations through learned trajectories.
+(ii) Alignment Strategies. Rather than directly imputing
+missing values, these methods organize irregular observa-
+tions through patching or temporal aggregation. tPatchGNN
+
+
+(Zhang et al. 2024) decomposes irregular sequences into
+fixed-length patches, GraFITi (Yalavarthi et al. 2024) and
+TimeCHEAT (Liu, Cao, and Chen 2025) aggregate asyn-
+chronous observations through graph-based interactions, and
+KAFNet (Zhou et al. 2026) employs learnable temporal ker-
+nels to condense sparse zero-padded sequences. Despite their
+different implementations, these approaches generally con-
+struct intermediate temporal representations before forecast-
+ing.
+Temporal Representation Construction
+We refer to this shared paradigm as Temporal Representa-
+tion Construction (TRC) (Che et al. 2018; Rubanova, Chen,
+and Duvenaud 2019; Zhang et al. 2024), which maps sparse
+and asynchronous observations into intermediate temporal
+representations before forecasting. In video understanding,
+observed frames provide evidence for training (Zhu et al.
+2026). In sparse IMTS, the evidence available for forecasting
+includes both the observed values and the gaps between ob-
+servations of each variable. Imputation-based TRC can intro-
+duce pseudo-temporal artifacts by filling unobserved regions
+with synthetic values or trajectories, while alignment-based
+TRC may obscure the correspondence between asynchronous
+variables (Shukla and Marlin 2021). In highly sparse settings
+such as MIMIC and USHCN, such force-fitting may distort
+the intrinsic temporal structure and weaken the semantic con-
+sistency of the resulting representation. Rather than further
+refining TRC to regularize irregularity, ManiDF character-
+izes irregular missing patterns as Manifold Distortion and
+explicitly incorporates this structural information into repre-
+sentation restoration, motivated by the manifold hypothesis
+(Bonet, Drumetz, and Courty 2025; Oh, Lim, and Kim 2026).
+Preliminaries
+Representation for IMTS
+To accommodate IMTS irregular missing patterns, we adopt
+a series-based representation following this work (Zhang
+et al. 2025). We model a D-dimensional sample as a col-
+lection of D univariate Irregular Sparse Time Series (ISTS),
+denoted as O:
+O = {od}D
+d=1,
+od = {(td
+i , xd
+i )}Ld
+i=1.
+(1)
+where Ld is the number of valid observations for the d-th
+variable. Each tuple (td
+i , xd
+i ) represents a valid observation,
+preserving the raw asynchronous structure without artificial
+imputation.
+Therefore, IMTS forecasting can be formulated as: given
+historical observations O and a set of prediction queries Q =
+{td
+j}|Q|
+j=1 (where td
+j denotes a future timestamp for variable
+d, j prediction queries, and tj > tLd) , the goal is to predict
+the corresponding values ˆ
+X = {ˆxj}|Q|
+j=1. The mapping Fθ is
+defined as:
+Fθ(O, Q) −→ˆ
+X.
+(2)
+The objective is to learn parameters θ that minimize the
+discrepancy between predictions ˆ
+X and the ground truth
+XGT .
+Problem Definition
+Under the manifold hypothesis, the latent state evolves as a
+continuous trajectory γ(t) on a manifold M.
+Definition 1. Ideal Projection for MTS. For an ideal
+regular time series, we assume a stable observation mapping
+Φ : M →RD. Each latent state γ(t) maps to a unique ideal
+observation vector x∗(t):
+x∗(t) = Φ(γ(t)).
+(3)
+Definition 2. Irregular Observation under IMTS. In
+IMTS, we observe an irregular set O. Due to asynchrony
+and structured missingness, the stable mapping Φ is only
+partially revealed. Consequently, at a unified timestamp tk,
+the ideal projection bifurcates into an observed entry or an
+unobserved one:
+Φ(γ(tk)) →
+{︃xd
+k
+if xd
+k is observed,
+∅
+otherwise.
+(4)
+Let T = {tk}K
+k=1 denote the global unified timestamp set,
+where xd
+k is a valid observation and ∅indicates that the cor-
+responding component of the ideal projection is unobserved.
+This irregular missingness distorts the effective trajectory on
+M and makes the latent-to-observation mapping harder to
+learn.
+Definition 3. Distortion Rate. We quantify the structural
+degradation induced by irregular sampling by defining a dis-
+tortion rate on the time×variable Manifold Distortion Field:
+δk,d ∈[0, 1].
+(5)
+where a larger δk,d estimates a higher degree of distortion,
+implying that the underlying semantic mapping is more dif-
+ficult to capture and predict, and vice versa.
+Definition 4. Series-level Manifold Distortion. There-
+fore, we transform the problem into explicitly characterizing
+the distortion rate to model the distortion-aware temporal
+mapping. We formulate the actual irregular observation xd
+k
+as the ideal manifold projection modulated by a Distortion
+Field:
+xd
+k = G
+(︂
+h(γ(tk))d
+⏞
+⏟⏟
+⏞
+Ideal Projection ˜xd
+k
+,
+δk,d
+⏞⏟⏟⏞
+Distortion
+)︂
+,
+(6)
+where h(γ(tk))d denotes the ideal projection value ˜xd
+k,
+δk,d ∈[0, 1] is the distortion rate, and G(·, ·) is a distortion-
+coupling operator instantiated by our restoration module.
+Methodology
+Figure 3 illustrates the overall framework of ManiDF, where
+a computable distortion field is first estimated from raw ir-
+regular observations and then incorporated into embedding
+and aggregation for forecasting.
+Theoretical Analysis
+Under the manifold hypothesis, an ideal regular time series
+can be regarded as uniform observations of a continuous la-
+tent trajectory, whereas IMTS only partially reveals this tra-
+jectory through sparse and asynchronous observations. Thus,
+
+
+Figure 3: Framework overview of ManiDF for irregular multivariate time series forecasting. ManiDF constructs a computable
+distortion field from raw irregular observations and uses step-level distortion for embedding enhancement and variable-level
+distortion for reliability-aware aggregation before final forecasting.
+irregularity should be viewed not only as value missingness,
+but also as geometric distortion of the latent temporal trajec-
+tory.
+Large sampling gaps allow the latent trajectory to evolve
+substantially between observations, while TRC compresses
+such continuous transitions into finite temporal representa-
+tion steps. The main conclusion is summarized as follows.
+Proposition 1. Geometric Limitation of TRC under Large
+Sampling Gaps. For IMTS with high missing rates, consider
+any TRC representation with bounded temporal transition
+capacity. Then the bi-Lipschitz distortion constant L of the
+induced mapping is lower-bounded by
+L ≥
+vx
+β Cϕ
+∆max,
+(7)
+where ∆max is the maximal sampling gap and
+vx
+βCϕ is a
+positive constant determined by the trajectory and the rep-
+resentation. Here β bounds the Lipschitz constant of the
+observation map (Anil, Lucas, and Grosse 2019), and Cϕ
+bounds the distance between consecutive representations.
+Proposition 1 indicates that the distortion of TRC rep-
+resentations grows with the maximal sampling gap, mak-
+ing finite-step temporal representations less capable of pre-
+serving the intrinsic geometry of the latent manifold. This
+motivates ManiDF to explicitly approximate missingness-
+induced distortion from raw irregular observations. Specif-
+ically, ManiDF summarizes such distortion into step-level
+degradationand variable-levelreliability,which arethenused
+to guide embedding and aggregation, respectively.
+Manifold Distortion Field
+We construct a computable Manifold Distortion Field from
+raw irregular observations. Since the exact latent manifold
+geometry cannot be directly accessed, ManiDF estimates
+missingness-induced distortion from observable sampling
+patterns. Specifically, the field characterizes distortion from
+two complementary perspectives: Step-level Distortion, cap-
+turing temporal-slice degradation caused by coverage loss
+and abnormal intervals, and Variable-level Distortion, mea-
+suring channel-wise reliability under irregular sampling and
+local continuity fluctuation. The former guides embedding,
+while the latter regulates aggregation.
+Step-level Distortion
+For each temporal index k, we define
+a step-level distortion metric δstep
+k
+∈[0, 1] to quantify the
+degradation of the current temporal slice. It consists of two
+components.
+(a) Coverage Collapse (rk).
+Structured missingness may cause multiple variables to be
+absent at the same slice, reducing the effective dimensionality
+of the observation. We quantify this coverage loss as
+rk = 1 −1
+D
+D
+∑︂
+d=1
+Mk,d,
+(8)
+
+
+where D is the number of variables and Mk,d ∈{0, 1} is the
+visibility mask derived from the observation set O. A higher
+rk implies a severe loss of spatial information, making the
+ideal mapping h(γ(tk)) ill-posed.
+(b) Temporal Intervals Anomaly ( ˆ∆k). Irregular sam-
+pling also distorts the temporal parameterization of the se-
+quence. We define the effective timestamp of slice k as the
+centroid of valid observations:
+¯tk =
+∑︁D
+d=1 td
+k · Mk,d
+∑︁D
+d=1 Mk,d + ε
+,
+(9)
+where td
+k denotes the specific timestamp of variable d at
+step k, ε > 0 prevents division by zero. We then define the
+normalized anomaly of the adjacent time increment:
+ˆ∆k =
+⎧
+⎨
+⎩
+0,
+k = 1,
+|¯tk −¯tk−1|
+maxk≥2 |¯tk −¯tk−1| + ε,
+k ≥2.
+(10)
+An erratic ˆ∆k indicates that the discrete time grid is locally
+stretched or compressed relative to the true system dynamics.
+(c) Step-level Distortion Definition. Synthesizing both
+spatial collapse and temporal anomaly, we define the step-
+level distortion as:
+δstep
+k
+= clip
+(︂
+αrk + β ˆ∆k, 0, 1
+)︂
+,
+(11)
+where α, β ≥0 balance observable distortion sources with-
+out additional learnable parameters, and clip(·, 0, 1) keeps
+the value within the valid range of Eq. (5). The δstep
+k
+serves
+as a distortion-aware restoration signal, guiding the network
+to recognize slice-level degradation and preserve local man-
+ifold consistency.
+Variable-level Distortion
+Step-level distortion describes
+slice-wise degradation, but cannot distinguish reliability dif-
+ferences across variables. Therefore, we define a variable-
+level distortion metric δvar
+k,d ∈[0, 1] at each position (k, d).
+(a) Interval Irregularity.
+For each variable d, we compute
+sampling irregularity only over its observed timestamps. Let
+{td
+i }Ld
+i=1 denote the valid observation times of variable d. We
+quantify the fluctuation of inter-observation intervals as
+Irrd = tanh
+(︂
+Stdi
+(︂
+log
+(︁
+td
+i −td
+i−1 + ε
+)︁)︂)︂
+.
+(12)
+A larger Irrd indicates unstable temporal parameterization,
+under which discrete observations poorly approximate the
+local neighborhood of the latent trajectory.
+(b) Local Continuity Fluctuation.
+Structured missing-
+ness often appears in contiguous segments, causing local ob-
+servation continuity to fluctuate. We measure this effect using
+a sliding-window statistic over the visibility mask, yielding
+Denk,d = tanh
+(︂
+Stdr
+(︁
+Ck,d
+)︁)︂
+∈[0, 1],
+(13)
+which reflects the local fluctuation of observation density
+around position (k, d). Ck,d denotes the local observation
+count of variable d within a radius-r window centered at slice
+k, computed from the visibility mask Mk,d, Stdr(·) denotes
+the windowed standard deviation with the same radius r.
+(c) Variable-level Distortion.
+By combining interval ir-
+regularity and local continuity fluctuation, we define
+δvar
+k,d = clip(γ Irrd + λDenk,d, 0, 1) ,
+(14)
+where γ and λ control the relative contributions of the two
+distortion sources.
+Step-Level Distortion-aware Embedding
+Given the computed step-level distortion δstep
+k
+∈[0, 1], we
+inject it into the input embedding to make the backbone
+distortion-aware. Specifically, we project the scalar distortion
+into the model space via a linear transformation:
+estep
+k
+= Wstep δstep
+k
++ bstep ∈Rdmodel.
+(15)
+Let Eval(·) denote the value embedding applied to the pair
+(xd
+k, Mk,d), and Etime(·) the time embedding applied to td
+k.
+The distortion-aware embedding at position (k, d) is con-
+structed as
+zd
+k = Eval(xd
+k, Mk,d) + Mk,d Etime(td
+k) + estep
+k ,
+(16)
+where estep
+k
+is broadcast to variables within the same slice k.
+Spatiotemporal Encoder
+Following distortion-aware embedding, we employ a stan-
+dard spatiotemporal encoder to jointly capture temporal dy-
+namics and inter-variable dependencies. Given the embedded
+representation zd
+k, we first apply a feature refinement module:
+˜zd
+k = ϕ
+(︁
+W2 ϕ(W1zd
+k)
+)︁
+,
+(17)
+where ϕ(·) denotes ReLU activation. Temporal dependen-
+cies are then modeled along the slice dimension using Trans-
+former layers:
+htemp
+k,d = Transformer
+(︁
+{˜zd
+k}K
+k=1
+)︁
+,
+(18)
+followed by an adaptive graph neural network module (Li
+et al. 2025b) to capture inter-variable interactions:
+hspa
+k,d = GNN
+(︂
+{htemp
+k,d }D
+d=1
+)︂
+.
+(19)
+Variable-Level Distortion-Weighted Aggregation
+After spatiotemporal encoding, we aggregate temporal rep-
+resentations into variable-level features in a distortion-aware
+manner. Given the encoded sequence hk,d, we first compute
+a variable-level distortion weight δvar
+k,d ∈[0, 1] by combin-
+ing interval irregularity and local continuity fluctuation. The
+aggregation weight is defined as
+wk,d = (1 −δvar
+k,d) · Mk,d,
+(20)
+which downweights highly distorted or unobserved positions.
+Weights are normalized along the temporal dimension:
+˜wk,d =
+wk,d
+∑︁
+k′ wk′,d + ε.
+(21)
+The aggregated variable representation is:
+hd =
+K
+∑︂
+k=1
+˜wk,d hspa
+k,d.
+(22)
+
+
+This distortion-weighted aggregation biases the represen-
+tation toward reliable temporal regions while suppressing
+highly distorted observations.
+To further capture inter-variable dependencies after tem-
+poral aggregation, we apply a graph neural network over the
+variable-level representations:
+ˆhd = AdaptiveGNN
+(︁
+{hd}D
+d=1
+)︁
+,
+(23)
+where adaptive adjacency is learned from data. This refine-
+ment enhances variable representations with global relational
+context.
+Forecasting Decoder
+Given the variable-level representations ˆhd, predictions at
+queried timestamps are generated by an MLP. For a predic-
+tion query (td
+j, d), we concatenate the variable representation
+with the query time and feed it into the MLP:
+ˆxd
+j = MLP
+(︂
+[ˆhd ∥td
+j]
+)︂
+,
+(24)
+where [· ∥·] denotes concatenation.
+The model is trained by minimizing the mean squared
+error (MSE) over all prediction queries:
+LMSE = 1
+D
+D
+∑︂
+d=1
+1
+|Q|
+|Q|
+∑︂
+j=1
+(︁
+ˆxd
+j −xd
+j
+)︁2 .
+(25)
+Experiments
+Experimental Setup
+Implementation Details
+All experiments are conducted
+on a single NVIDIA H100 GPU. We implement all models
+in PyTorch and optimize them with Adam by minimizing the
+objective in Eq. (25). Performance is evaluated using Mean
+Squared Error (MSE) and Mean Absolute Error (MAE).
+Unless otherwise specified, we use a hidden dimension of
+D=64, batch size 32, and an initial learning rate of 1×10−3
+for all datasets. We train for up to 200 epochs with early
+stopping (patience 20). To ensure robustness, we repeat each
+experiment five times with random seeds {1, 2, 3, 4, 5} and
+report the mean and standard deviation.
+Main Results
+We compare ManiDF with a broad range of baselines on four
+challenging IMTS benchmarks, as summarized in Table 1.
+ManiDF achieves the best results on 5 out of 8 dataset–
+metric pairs and ranks second on the remaining three, show-
+ing consistent rather than dataset-specific gains. In particular,
+it obtains the lowest MAE on PhysioNet and USHCN, the
+lowest MSE on MIMIC, and the best MSE/MAE on Human
+Activity. These results also demonstrate strong cross-domain
+robustness, as the evaluated datasets cover healthcare, biome-
+chanics, and climate science with diverse temporal dynamics
+and irregular missing patterns.
+Ablation Studies
+We conduct an ablation study with three variants: w/o Emb,
+removing the Step-level Distortion Embedding; w/o Agg,
+replacing Variable-level Distortion-Weighted Aggregation
+with mean aggregation; and w/o Both, removing both com-
+ponents. As shown in Table 2, ManiDF consistently achieves
+the best performance, confirming the necessity of explicitly
+modeling manifold distortion. The degradation of w/o Emb
+suggests that distortion-based aggregation requires step-level
+semantic guidance to avoid structural noise, while the gap
+between w/o Agg and the full model shows that mean aggre-
+gation cannot effectively suppress unreliable observations.
+These results demonstrate that embedding-level restoration
+and aggregation-level reliability weighting are complemen-
+tary for resolving series-level manifold distortion.
+Analysis of Series-Level Manifold Distortion
+To investigate the impact of series-level manifold distortion
+on IMTSF, we compute the distortion rate of each test sample
+using the Manifold Distortion Field and partition the sam-
+ples into Low, Medium, and High distortion groups. MSE
+and MAE are evaluated separately within each group. Due to
+space constraints, we report Human Activity as a representa-
+tive example in Fig. 4. As shown, distortion exhibits a struc-
+tured relationship with prediction error rather than behaving
+as random noise: higher distortion leads to larger errors for
+baseline methods, indicating that irregular missing patterns
+can disrupt the underlying semantics of the sequence. In
+contrast, ManiDF maintains a favorable MSE–MAE trade-
+off across distortion levels, demonstrating the effectiveness
+of explicitly modeling and restoring series-level manifold
+distortion.
+Figure 4: Prediction performance under different levels of
+series-level manifold distortion.
+Parameter Sensitivity
+Fig. 5 shows that ManiDF is insensitive to the density win-
+dow size and hidden dimension. Varying the density window
+causes only minor performance fluctuations, and increasing
+the hidden dimension brings limited gains after moderate
+sizes. This suggests that ManiDF does not rely on careful
+
+
+PhysioNet
+MIMIC
+Human Activity
+USHCN
+Method
+MSE×10−3 MAE×10−2 MSE×10−2 MAE×10−2 MSE×10−3 MAE×10−2 MSE×10−1 MAE×10−1
+DLinear (2023)
+41.86±0.05
+15.52±0.03
+4.90±0.00
+16.29±0.05
+4.03±0.01
+4.21±0.01
+6.21±0.00
+3.88±0.02
+TimesNet (2023)
+16.48±0.11
+6.14±0.03
+5.88±0.08
+13.62±0.07
+3.12±0.01
+3.56±0.02
+5.58±0.05
+3.60±0.04
+PatchTST (2023)
+12.00±0.23
+6.02±0.14
+3.78±0.03
+12.43±0.10
+4.29±0.14
+4.80±0.09
+5.75±0.01
+3.57±0.02
+Crossformer (2023)
+6.66±0.11
+4.81±0.11
+2.65±0.10
+9.56±0.29
+4.29±0.20
+4.89±0.17
+5.25±0.04
+3.27±0.09
+Graph WaveNet (2019)
+6.04±0.28
+4.41±0.11
+2.93±0.09
+10.50±0.15
+2.89±0.03
+3.40±0.05
+5.29±0.04
+3.16±0.09
+MTGNN (2020)
+6.26±0.18
+4.46±0.07
+2.71±0.23
+9.55±0.65
+3.03±0.03
+3.53±0.03
+5.39±0.05
+3.34±0.02
+StemGNN (2020)
+6.86±0.28
+4.76±0.19
+1.73±0.02
+7.71±0.11
+8.81±0.37
+6.90±0.02
+5.75±0.09
+3.40±0.09
+CrossGNN (2023)
+7.22±0.36
+4.96±0.12
+2.95±0.16
+10.82±0.21
+3.03±0.10
+3.48±0.08
+5.66±0.04
+3.53±0.05
+FourierGNN (2023)
+6.84±0.35
+4.65±0.12
+2.55±0.03
+10.22±0.08
+2.99±0.02
+3.42±0.02
+5.82±0.06
+3.62±0.07
+GRU-D (2018)
+5.59±0.09
+4.08±0.05
+1.76±0.03
+7.53±0.09
+2.94±0.05
+3.53±0.06
+5.54±0.38
+3.40±0.28
+SeFT (2020)
+9.22±0.18
+5.40±0.08
+1.87±0.01
+7.84±0.08
+12.20±0.17
+8.43±0.07
+5.80±0.19
+3.70±0.11
+RainDrop (2022)
+9.82±0.08
+5.57±0.06
+1.99±0.03
+8.27±0.07
+14.92±0.14
+9.45±0.05
+5.78±0.22
+3.67±0.17
+Warpformer (2023)
+5.94±0.35
+4.21±0.12
+1.73±0.04
+7.58±0.13
+2.79±0.04
+3.39±0.03
+5.25±0.05
+3.23±0.05
+mTAND (2021)
+6.23±0.24
+4.51±0.17
+1.85±0.06
+7.73±0.13
+3.22±0.07
+3.81±0.07
+5.33±0.05
+3.26±0.10
+Latent-ODE (2019)
+6.05±0.57
+4.23±0.26
+1.89±0.19
+8.11±0.52
+3.34±0.11
+3.94±0.12
+5.62±0.03
+3.60±0.12
+CRU (2022)
+8.56±0.26
+5.16±0.09
+1.97±0.02
+7.93±0.19
+6.97±0.78
+6.30±0.47
+6.09±0.17
+3.54±0.18
+Neural Flow (2021)
+7.20±0.07
+4.67±0.04
+1.87±0.05
+8.03±0.19
+4.05±0.13
+4.46±0.09
+5.35±0.05
+3.25±0.05
+tPatchGNN (2024)
+4.98±0.08
+3.72±0.03
+1.69±0.03
+7.22±0.09
+2.66±0.03
+3.15±0.02
+5.00±0.04
+3.08±0.04
+GraFITi (2024)
+6.02±0.06
+3.73±0.03
+1.71±0.02
+6.94±0.03
+2.73±0.03
+3.14±0.02
+5.09±0.03
+3.09±0.04
+TimeCHEAT (2025)
+5.05±0.08
+3.89±0.04
+1.70±0.01
+7.40±0.09
+4.06±0.06
+4.65±0.04
+4.42±0.04
+3.10±0.04
+HyperIMTS (2025a)
+4.59±0.03
+4.50±0.04
+1.72±0.03
+7.23±0.04
+4.36±0.06
+4.12±0.08
+5.21±0.03
+3.21±0.07
+APN* (2026)
+4.99±0.06
+3.70±0.07
+1.70±0.01
+7.33±0.07
+2.83±0.02
+3.23±0.03
+5.69±0.09
+3.51±0.16
+Ours
+4.96±0.09
+3.63±0.04
+1.67±0.08
+7.16±0.09
+2.57±0.04
+3.10±0.03
+4.95±0.06
+3.05±0.05
+Table 1: Overall performance evaluated by MSE and MAE (mean ± std). The best and second-best results are highlighted in
+bold and underlined type, respectively.
+Method
+PhysioNet
+USHCN
+Human Activity
+MIMIC
+MSE×10−3 MAE×10−2 MSE×10−1 MAE×10−1 MSE×10−3 MAE×10−2 MSE×10−2 MAE×10−2
+w/o Emb
+5.41±0.09
+3.99±0.10
+5.24±0.04
+3.21±0.04
+2.68±0.02
+3.17±0.05
+1.79±0.08
+7.51±0.06
+w/o Agg
+5.16±0.07
+3.76±0.06
+5.42±0.05
+3.26±0.05
+2.69±0.02
+3.20±0.02
+1.90±0.09
+7.64±0.08
+w/o Both
+5.29±0.08
+3.82±0.07
+5.26±0.04
+3.32±0.07
+2.74±0.03
+3.21±0.06
+1.79±0.07
+7.37±0.07
+Ours
+4.96±0.09
+3.63±0.04
+4.95±0.06
+3.05±0.05
+2.57±0.04
+3.10±0.04
+1.67±0.08
+7.16±0.09
+Table 2: Ablation study on different components. Best results are in bold.
+Human Activity
+Human Activity
+MIMIC
+MIMIC
+Physionet
+Physionet
+USHCN
+USHCN
+(a) Density Window
+(b) Hidden Dimension
+Figure 5: Parameter sensitivity of ManiDF with respect to
+density window size (left) and hidden dimension (right)
+across four datasets, evaluated by MSE and MAE.
+hyperparameter tuning and remains effective under compact
+model settings.
+Conclusion
+This paper formalizes the phenomenon of Series-Level Man-
+ifold Distortion in IMTSF under irregular missing patterns.
+Theoretically, we prove that the finite-step temporal represen-
+tation construction in TRC can lead to unavoidable geometric
+distortion of the latent manifold as sampling gaps increase.
+Accordingly, we propose ManiDF, shifting the paradigm to-
+ward explicit, distortion-aware restoration. By constructing a
+computable Manifold Distortion Field, ManiDF injects step-
+level distortion into temporal embeddings to guide semantic
+restoration and leverages variable-level distortion to regulate
+weighted aggregation, thereby suppressing unreliable obser-
+vations. Extensive experiments demonstrate that ManiDF
+significantly outperforms state-of-the-art baselines in both
+accuracy and robustness across diverse domains.
+
+
+Acknowledgments
+This work was supported by the National Natural Science
+Foundation of China (NSFC) under Grant Nos. 62606511,
+62372430, and 62502505, the Youth Innovation Promo-
+tion Association of the Chinese Academy of Sciences
+(No. 2023112), the Postdoctoral Fellowship Program of the
+China Postdoctoral Science Foundation (CPSF) under Grant
+Nos. GZC20260905 and GZC20251078, the China Postdoc-
+toral Science Foundation under Grant No. 2025M77154, and
+HUA Innovation funding. We thank the anonymous review-
+ers for their time and constructive feedback.
+References
+Anil, C.; Lucas, J.; and Grosse, R. B. 2019. Sorting Out Lip-
+schitz Function Approximation. In Proceedings of the 36th
+International Conference on Machine Learning, ICML 2019,
+volume 97 of Proceedings of Machine Learning Research,
+291–301. PMLR.
+Biloš, M.; Sommer, J.; Rangapuram, S. S.; Januschowski,
+T.; and Günnemann, S. 2021.
+Neural flows: efficient al-
+ternative to neural ODEs. In Advances in Neural Informa-
+tion Processing Systems, volume 34 of NIPS ’21, 21325–
+21337. Red Hook, NY, USA: Curran Associates Inc. ISBN
+9781713845393.
+Bonet, C.; Drumetz, L.; and Courty, N. 2025.
+Sliced-
+Wasserstein distances and flows on Cartan-Hadamard mani-
+folds. Journal of Machine Learning Research, 26(32): 1–76.
+Cao, D.; Wang, Y.; Duan, J.; Zhang, C.; Zhu, X.; Huang,
+C.; Tong, Y.; Xu, B.; Bai, J.; Tong, J.; and Zhang, Q. 2020.
+Spectral Temporal Graph Neural Network for Multivariate
+Time-series Forecasting. In Advances in Neural Informa-
+tion Processing Systems 33: Annual Conference on Neural
+Information Processing Systems 2020, NeurIPS 2020.
+Che, Z.; Purushotham, S.; Cho, K.; Sontag, D.; and Liu,
+Y. 2018. Recurrent Neural Networks for Multivariate Time
+Series with Missing Values. Scientific Reports, 8(1): 6085.
+De Brouwer, E.; Simm, J.; Arany, A.; and Moreau, Y. 2019.
+GRU-ODE-Bayes: Continuous modeling of sporadically-
+observed time series. Advances in neural information pro-
+cessing systems, 32.
+Engle, R. F.; and Russell, J. R. 1998. Autoregressive Condi-
+tional Duration: A New Model for Irregularly Spaced Trans-
+action Data. Econometrica, 66(5): 1127–1162.
+Horn, M.; Moor, M.; Bock, C.; Rieck, B.; and Borgwardt,
+K. 2020. Set Functions for Time Series. In Proceedings
+of the 37th International Conference on Machine Learning,
+volume 119 of Proceedings of Machine Learning Research,
+4353–4363. PMLR.
+Hu, J.; Hu, Y.; Chen, W.; Jin, M.; Pan, S.; Wen, Q.; and
+Liang, Y. 2024.
+Attractor Memory for Long-Term Time
+Series Forecasting: A Chaos Perspective. In Advances in
+Neural Information Processing Systems, volume 37, 20786–
+20818.
+Huang, Q.; Shen, L.; Zhang, R.; Ding, S.; Wang, B.; Zhou,
+Z.; and Wang, Y. 2023. CrossGNN: confronting noisy mul-
+tivariate time series via cross interaction refinement. In Pro-
+ceedings of the 37th International Conference on Neural
+Information Processing Systems, NIPS ’23. Red Hook, NY,
+USA: Curran Associates Inc.
+Jhin, S. Y.; Jo, M.; Kong, T.; Jeon, J.; and Park, N. 2021.
+ACE-NODE: Attentive Co-Evolving Neural Ordinary Differ-
+ential Equations. In Proceedings of the 27th ACM SIGKDD
+Conference on Knowledge Discovery & Data Mining, KDD
+’21, 736–745. Association for Computing Machinery. ISBN
+9781450383325.
+Jhin, S. Y.; Lee, J.; Jo, M.; Kook, S.; Jeon, J.; Hyeong, J.; Kim,
+J.; and Park, N. 2022. EXIT: Extrapolation and Interpolation-
+based Neural Controlled Differential Equations for Time-
+series Classification and Forecasting. In Proceedings of the
+ACM Web Conference 2022, WWW ’22, 3102–3112. Asso-
+ciation for Computing Machinery. ISBN 9781450390965.
+Li, B.; Luo, Y.; Liu, Z.; Zheng, J.; Lv, J.; and Ma, Q. 2025a.
+HyperIMTS: Hypergraph Neural Network for Irregular Mul-
+tivariate Time Series Forecasting. In Forty-second Interna-
+tional Conference on Machine Learning, ICML 2025, Van-
+couver, BC, Canada, July 13-19, 2025, volume 267 of Pro-
+ceedings of Machine Learning Research. PMLR / OpenRe-
+view.net.
+Li, Y.; Shao, Z.; Yu, C.; Fu, Y.; Zhu, W.; Du, Y.; Hu, J.;
+Yang, B.; Xu, Y.; and Wang, F. 2026. QUALS: Corpus Equi-
+librium for Universal Forecasting via Pattern Quantization
+and Learnability Synchronization. Proceedings of the VLDB
+Endowment, 20(2): 108–121. Accepted to PVLDB (VLDB
+2027).
+Li, Y.; Shao, Z.; Yu, C.; Qian, T.; Zhang, Z.; Du, Y.; He, S.;
+Wang, F.; and Xu, Y. 2025b. STA-GANN: A Valid and Gener-
+alizable Spatio-Temporal Kriging Approach. In Proceedings
+of the 34th ACM International Conference on Information
+and Knowledge Management, 1726–1736.
+Liu, J.; Cao, M.; and Chen, S. 2025. Timecheat: A channel
+harmony strategy for irregularly sampled multivariate time
+series analysis.
+Proceedings of the AAAI Conference on
+Artificial Intelligence, 39(18): 18861–18869.
+Liu, X.; Qiu, X.; Wu, X.; Li, Z.; Guo, C.; Hu, J.; and Yang,
+B. 2026. Rethinking Irregular Time Series Forecasting: A
+Simple Yet Effective Baseline.
+Proceedings of the AAAI
+Conference on Artificial Intelligence, 40(28): 23873–23881.
+Menne, M.; Williams, C., Jr.; and Vose, R. 2016. Long-Term
+Daily and Monthly Climate Records from Stations Across
+the Contiguous United States (U.S. Historical Climatology
+Network).
+Nie, Y.; Nguyen, N. H.; Sinthong, P.; and Kalagnanam, J.
+2023. A Time Series is Worth 64 Words: Long-term Fore-
+casting with Transformers. In The Eleventh International
+Conference on Learning Representations, ICLR 2023. Open-
+Review.net.
+Oh, Y.; Lim, D.-Y.; and Kim, S. 2026. FlowPath: Learn-
+ing Data-Driven Manifolds with Invertible Flows for Robust
+Irregularly-sampled Time Series Classification. Proceedings
+of the AAAI Conference on Artificial Intelligence, 40(29):
+24594–24603.
+Rubanova, Y.; Chen, R. T.; and Duvenaud, D. K. 2019. Latent
+ordinary differential equations for irregularly-sampled time
+
+
+series. Advances in neural information processing systems,
+32.
+Schirmer, M.; Eltayeb, M.; Lessmann, S.; and Rudolph, M.
+2022.
+Modeling Irregular Time Series with Continuous
+Recurrent Units. In International Conference on Machine
+Learning, ICML 2022, 17-23 July 2022, volume 162 of
+Proceedings of Machine Learning Research, 19388–19405.
+PMLR.
+Shao, Z.; Li, Y.; Wang, F.; Yu, C.; Fu, Y.; Qian, T.; Xu,
+B.; Diao, B.; Xu, Y.; and Cheng, X. 2025. Blast: Balanced
+sampling time series corpus for universal forecasting models.
+In Proceedings of the 31st ACM SIGKDD Conference on
+Knowledge Discovery and Data Mining V. 2, 2502–2513.
+Shukla, S. N.; and Marlin, B. M. 2019.
+Interpolation-
+Prediction Networks for Irregularly Sampled Time Series. In
+7th International Conference on Learning Representations,
+ICLR 2019. OpenReview.net.
+Shukla, S. N.; and Marlin, B. M. 2021.
+Multi-Time At-
+tention Networks for Irregularly Sampled Time Series. In
+9th International Conference on Learning Representations,
+ICLR 2021. OpenReview.net.
+Wu, H.; Hu, T.; Liu, Y.; Zhou, H.; Wang, J.; and Long,
+M. 2023. TimesNet: Temporal 2D-Variation Modeling for
+General Time Series Analysis. In The Eleventh International
+Conference on Learning Representations, ICLR 2023. Open-
+Review.net.
+Wu, Z.; Pan, S.; Long, G.; Jiang, J.; Chang, X.; and Zhang,
+C. 2020. Connecting the Dots: Multivariate Time Series
+Forecasting with Graph Neural Networks. Proceedings of the
+26th ACM SIGKDD International Conference on Knowledge
+Discovery & Data Mining.
+Wu, Z.; Pan, S.; Long, G.; Jiang, J.; and Zhang, C. 2019.
+Graph WaveNet for Deep Spatial-Temporal Graph Modeling.
+In International Joint Conference on Artificial Intelligence.
+Xu, B.; Yuan, Y.; Fan, C.; Lu, X.; Li, Y.; and Wang, F. 2026.
+Learning the unobservable sea: Spatial-temporal foundation
+models as the next frontier of Earth-system intelligence. AI
+Plus, 1(1): 100012.
+Yalavarthi, V. K.; Madhusudhanan, K.; Scholz, R.; Ahmed,
+N.; Burchert, J.; Jawed, S.; Born, S.; and Schmidt-Thieme,
+L. 2024. Grafiti: Graphs for forecasting irregularly sampled
+time series. Proceedings of the AAAI Conference on Artificial
+Intelligence, 38(15): 16255–16263.
+Yi, K.; Zhang, Q.; Fan, W.; He, H.; Hu, L.; Wang, P.; An, N.;
+Cao, L.; and Niu, Z. 2023. FourierGNN: Rethinking Multi-
+variate Time Series Forecasting from a Pure Graph Perspec-
+tive. In Advances in Neural Information Processing Systems
+36: Annual Conference on Neural Information Processing
+Systems 2023, NeurIPS 2023.
+Yu, C.; and Mi, X. 2027. Wind speed foundation model.
+Expert Systems with Applications, 335: 135004.
+Yu, C.; Wang, F.; Yang, C.; Shao, Z.; Sun, T.; Qian, T.;
+Wei, W.; An, Z.; and Xu, Y. 2025. Merlin: Multi-View Rep-
+resentation Learning for Robust Multivariate Time Series
+Forecasting with Unfixed Missing Rates. In Proceedings of
+the 31st ACM SIGKDD Conference on Knowledge Discovery
+and Data Mining V. 2, 3633–3644.
+Zeng, A.; Chen, M.; Zhang, L.; and Xu, Q. 2023. Are Trans-
+formers Effective for Time Series Forecasting?
+Proceed-
+ings of the AAAI Conference on Artificial Intelligence, 37(9):
+11121–11128.
+Zhang, J.; Zheng, S.; Cao, W.; Bian, J.; and Li, J. 2023.
+Warpformer: A Multi-scale Modeling Approach for Irregular
+Clinical Time Series. Proceedings of the 29th ACM SIGKDD
+Conference on Knowledge Discovery and Data Mining.
+Zhang, W.; Yin, C.; Liu, H.; and Xiong, H. 2025. Unleash-
+ing The Power of Pre-Trained Language Models for Irregu-
+larly Sampled Time Series. In Proceedings of the 31st ACM
+SIGKDD Conference on Knowledge Discovery and Data
+Mining V.2, KDD ’25, 3831–3842. New York, NY, USA: As-
+sociation for Computing Machinery. ISBN 9798400714542.
+Zhang, W.; Yin, C.; Liu, H.; Zhou, X.; and Xiong, H. 2024.
+Irregular Multivariate Time Series Forecasting: A Trans-
+formable Patching Graph Neural Networks Approach. In
+Proceedings of the 41st International Conference on Ma-
+chine Learning, volume 235 of Proceedings of Machine
+Learning Research, 60179–60196. PMLR.
+Zhang, X.; Zeman, M.; Tsiligkaridis, T.; and Zitnik, M. 2022.
+Graph-Guided Network for Irregularly Sampled Multivari-
+ate Time Series. In The Tenth International Conference on
+Learning Representations, ICLR 2022. OpenReview.net.
+Zhang, Y.; and Yan, J. 2023. Crossformer: Transformer Uti-
+lizing Cross-Dimension Dependency for Multivariate Time
+Series Forecasting. In The Eleventh International Confer-
+ence on Learning Representations.
+Zhou, Z.; Huang, Y.; Wang, Y.; Wu, Y.; Kwok, J.; and Liang,
+Y. 2026. Revitalizing Canonical Pre-Alignment for Irregular
+Multivariate Time Series Forecasting. Proceedings of the
+AAAI Conference on Artificial Intelligence, 40(34): 29115–
+29123.
+Zhu, W.; Fang, H.; Fu, H.; Zhang, Y.; Wei, X.; Pan, Z.; Liu,
+F.; Jin, X.; Sun, H.; Lin, Z.; Gao, T.; Ding, T.; Yuan, Y.;
+He, Z.; Sun, H.; and Wu, Z. 2026. MeSD: Multi-Evidence
+Self-Distillation for VideoLLM. arXiv:2610.06342.
+
+
+Appendix A: Phase-Space Reconstruction for
+Manifold Visualization
+A.1 Rationale for Phase-Space Reconstruction
+Under the manifold hypothesis, an IMTS trajectory can be
+viewed as evolving on a latent semantic manifold, while ir-
+regular missing patterns (structured missingness and asyn-
+chrony) may fracture this geometry. Phase Space Recon-
+struction (PSR) probes this geometry via delay-coordinate
+embedding. Given a scalar series x(t), PSR constructs an
+m-dimensional embedding
+z(t) =
+[︁
+x(t), x(t+τ), . . . , x(t+(m−1)τ)
+]︁
+∈Rm, (26)
+which preserves the underlying trajectory geometry up to a
+smooth transform under mild conditions (Takens-style em-
+bedding). Consequently, coherent versus fragmented struc-
+tures in the reconstructed space provide qualitative evidence
+of the presence and severity of Series-Level Manifold Dis-
+tortion.
+A.2 PSR Visualization Protocol
+We generate PSR plots using test-set observations from all
+four datasets. For each dataset, we select a representative
+variable and collect all valid values across the entire test split
+using the observation masks, then concatenate them into a
+long 1D sequence for visualization. We set m=3 and vi-
+sualize the 3D embedding (x(t), x(t + τ), x(t + 2τ)) as a
+point cloud, with point colors indicating KDE-based den-
+sity. Three panels (GT, APN, and ManiDF) are plotted for
+qualitative comparison.
+Appendix B: A Formal Justification of
+Series-Level Manifold Distortion
+In this section, we formalize how large sampling intervals in
+IMTS inherently induce Series-Level Manifold Distortion.
+We demonstrate that, under such conditions, the finite-step
+Temporal Representation Construction (TRC) makes it diffi-
+cult to preserve the latent manifold geometry.
+B.1 Problem Setup
+Let M be a compact d-dimensional Riemannian manifold
+equipped with a geodesic distance metric dM(·, ·). We con-
+sider the latent state process as a continuous trajectory
+γ(t) : [0, T] →M evolving on M. The ideal observation
+vector x∗(t) ∈RD is defined via a bi-Lipschitz observation
+map h : M →RD such that:
+x∗(t) = h(γ(t)).
+B.2 Assumptions on the Observation Map and TRC
+Definition 1: Bi-Lipschitz Observation Map.(Anil, Lucas,
+and Grosse 2019) The map h is bi-Lipschitz if there exist
+constants 0 < α ≤β < ∞such that for all γ(u), γ(v) ∈M:
+α dM(γ(u), γ(v)) ≤∥h(γ(u)) −h(γ(v))∥
+≤β dM(γ(u), γ(v)).
+(27)
+This ensures that the ideal observation space faithfully pre-
+serves the geometry of the latent manifold.
+Irregular Sampling as Intrinsic Distortion. Let T
+=
+{tk}K
+k=1 be the global unified timestamp set. The maxi-
+mal temporal gap is defined as ∆max = maxk(tk+1 −tk).
+In IMTS, the inherent sparsity means the manifold is only
+observed at fractured intervals, inducing metric expansion
+where the geodesic distance dM(γ(tk), γ(tk+1)) scales with
+∆max.
+Assumption 1: Bounded-step Temporal Representation
+Construction. A TRC operator Φ maps irregular observa-
+tions to a discrete representation {zk}K
+k=1 where the repre-
+sentation step is constrained by a constant CΦ > 0 indepen-
+dent of ∆max:
+∥zk+1 −zk∥≤CΦ.
+(28)
+This assumption captures the essence of TRC: regardless of
+how long the true-time gap is, TRC assigns adjacent dis-
+crete indices, hence the representation change per index step
+cannot scale with the physical gap length.
+Assumption 2: Non-degenerate dynamics over a maximal
+gap. There exists a maximal gap (tk, tk+1) with tk+1 −tk =
+∆max such that the ideal observation trajectory maintains a
+positive speed lower bound:
+∥˙x∗(t)∥≥vx > 0,
+∀t ∈[tk, tk+1].
+(29)
+This mild condition rules out the degenerate case where the
+system is (nearly) stationary throughout the entire missing
+interval.
+B.3 Observation-Space Displacement under Large
+Sampling Gaps
+Lemma 1: Large gaps imply large changes in observation
+space. Under Assumption 2, for the maximal gap (tk, tk+1)
+where tk+1 −tk = ∆max, the displacement in the ideal
+observation space satisfies:
+∥x∗(tk+1) −x∗(tk)∥≥vx ∆max.
+(30)
+Proof:
+By the fundamental theorem of calculus, the
+change in the ideal observation vector over the interval
+[tk, tk+1] is the integral of its velocity:
+x∗(tk+1) −x∗(tk) =
+∫︂tk+1
+tk
+˙x∗(t)dt.
+Taking the norm on both sides and applying the property of
+integrals, we have:
+∥x∗(tk+1) −x∗(tk)∥=⃦⃦⃦⃦
+∫︂tk+1
+tk
+˙x∗(t)dt⃦⃦⃦⃦
+≥
+∫︂tk+1
+tk
+∥˙x∗(t)∥dt.
+Substituting the speed lower bound ∥˙x∗(t)∥≥vx from As-
+sumption 2:
+∥x∗(tk+1) −x∗(tk)∥≥
+∫︂tk+1
+tk
+vxdt
+= vx(tk+1 −tk) = vx∆max.
+This completes the proof, showing that large sampling inter-
+vals directly induce significant metric deviations.
+
+
+B.4 Geometric Limitation of Temporal
+Representation Construction
+Proposition 1: Geometric Limitation of TRC under Large
+Sampling Gaps.
+Assume the ideal observation map h is bi-Lipschitz with
+constants (α, β) as in Definition 1. Under Assumptions 1–2,
+any constant L that satisfies the following bi-Lipschitz-type
+metric equivalence between the TRC representation {zk} and
+the manifold M:
+1
+L dM(γ(ti), γ(tj)) ≤∥zi −zj∥
+≤L dM(γ(ti), γ(tj)),
+∀i, j,
+(31)
+must satisfy the following lower bound:
+L ≥
+vx
+β CΦ
+∆max.
+(32)
+Consequently, as the sampling interval ∆max becomes large,
+no ∆max-independent constant L exists for TRC representa-
+tions. This proves that the finite-step structure of TRC fails
+to accommodate the intrinsic metric expansion of IMTS,
+leading to unavoidable Series-Level Manifold Distortion.
+Proof: Consider the maximal gap pair (tk, tk+1) where
+tk+1 −tk = ∆max. From Lemma 1, the displacement in the
+ideal observation space satisfies:
+∥x∗(tk+1) −x∗(tk)∥≥vx∆max.
+(33)
+According to the upper bound of the bi-Lipschitz prop-
+erty of h in Definition 1, we have ∥x∗(tk+1) −x∗(tk)∥≤
+βdM(γ(tk+1), γ(tk)). Substituting this into (33) yields:
+dM(γ(tk+1), γ(tk)) ≥1
+β ∥x∗(tk+1)−x∗(tk)∥≥vx
+β ∆max.
+(34)
+Applying the lower bound of the representation metric equiv-
+alence in (31) to the index pair (k, k + 1) and incorporating
+the TRC step constraint from Assumption 1:
+1
+LdM(γ(tk+1), γ(tk)) ≤∥zk+1 −zk∥≤CΦ.
+(35)
+Rearranging (35) and substituting the manifold distance
+lower bound from (34), we obtain:
+L ≥dM(γ(tk+1), γ(tk))
+CΦ
+≥
+vx
+βCΦ
+∆max.
+(36)
+Since L scales linearly with ∆max, the distortion becomes
+unbounded as the missing rate increases, which completes
+the proof. This inequality provides a lower bound for the
+distortion: it is not merely a numerical error, but a structural
+consequence of the mismatch between the continuous mani-
+fold evolution and the discrete index-based representation.
+B.5 Interpretation and Implications
+Interpretation (The Genesis and Exacerbation of Distor-
+tion). Proposition 1 clarifies the dual nature of Series-Level
+Manifold Distortion. First, large sampling gaps ∆max act as
+an intrinsic source of "metric injury," where the latent trajec-
+tory evolves significantly without being observed. Second,
+the finite-step TRC framework exacerbates this by forcing
+these expansive physical transitions into fixed-size discrete
+representation steps. Mathematically, this manifests as the
+explosion of the bi-Lipschitz constant L, signifying a total
+collapse of the local neighborhood geometry. This theoreti-
+cal insight suggests that to faithfully process IMTS, a model
+must move beyond finite-step temporal representation con-
+struction and explicitly characterize the degree of distortion
+to restore the latent manifold’s metric integrity.
+Appendix C: Supplementary Experimental
+Results
+C.1 Computational Efficiency
+Table 3 indicates that ManiDF is lightweight and efficient in
+practice. It uses only 0.31M parameters and has the lowest
+memory footprint (5.25MB), while requiring just 6.40s per
+epoch—faster than tPatchGNN (9.74s) and about 12–14×
+faster than HyperIMTS (88.86s) and TimeCHEAT (75.79s).
+Together with the strong results in Table 1, this suggests a
+favorable efficiency–effectiveness trade-off, making ManiDF
+practical for large-scale irregular time-series applications.
+Table 3: Efficiency comparison of different models.
+Model
+Number of
+Parameters (M)
+Memory
+Usage (MB)
+Epoch
+Time (s)
+ManiDF (Ours)
+0.31
+5.25
+6.40
+tPatchGNN
+0.35
+10.55
+9.74
+HyperIMTS
+0.11
+7.38
+88.86
+TimeCHEAT
+0.67
+6.05
+75.79
+C.2 Additional Analysis against Distortion
+Table
+4
+reports
+distortion-stratified
+IMTSF
+results
+(MSE/MAE) on all four datasets, where test samples are
+grouped into Low, Medium, and High Series-Level Manifold
+Distortion according to irregular missing patterns (includ-
+ing structured missingness and cross-variable asynchrony).
+These results provide quantitative evidence that distortion
+reflects meaningful semantic disruption rather than random
+noise, and they further support the practical benefits of ex-
+plicitly modeling distortion via our Manifold Distortion Field
+instead of relying on TRC-style temporal regularization.
+Distortion reflects dataset-dependent semantics. Dis-
+tortion exhibits structured, dataset-dependent effects on
+IMTSF error rather than behaving as noise. On USHCN,
+higher distortion leads to larger errors (e.g., ManiDF
+MSE: 0.4905/0.3943/0.6334 for Low/Medium/High), con-
+sistent with Trajectory Fragmentation under severe irregular
+missing patterns. Conversely, on MIMIC, High-distortion
+samples are often easier (e.g., ManiDF MSE: 0.0121
+vs. 0.0163/0.0173), aligning with Informative Missingness
+where sparsity can indicate stable clinical states.
+Benefits of explicit distortion restoration for IMTSF.
+ManiDF remains robust across distortion levels and achieves
+strong (often best) performance. It yields consistent gains on
+USHCN (Overall MSE/MAE: 0.5052/0.3085) with a clear
+
+
+Table 4: Performance comparison (MSE and MAE) of different models on four datasets across varying distortion levels (Low,
+Medium, High, and Overall).
+Dataset
+Model
+Low
+Medium
+High
+Overall
+MSE
+MAE
+MSE
+MAE
+MSE
+MAE
+MSE
+MAE
+MIMIC (×10−2)
+ManiDF
+1.63
+6.71
+1.73
+7.20
+1.21
+6.36
+1.69
+7.17
+tPatchGNN
+1.68
+7.36
+1.82
+7.82
+1.25
+6.92
+1.73
+7.79
+HyperIMTS
+1.66
+6.86
+1.76
+7.35
+1.24
+6.51
+1.72
+7.32
+APN
+1.65
+6.86
+1.75
+7.35
+1.23
+6.51
+1.71
+7.32
+Physionet (×10−3)
+ManiDF
+4.61
+35.74
+5.19
+37.29
+6.15
+41.66
+4.78
+36.96
+tPatchGNN
+4.70
+37.49
+5.37
+39.06
+6.33
+42.95
+5.04
+38.59
+HyperIMTS
+4.34
+35.51
+5.03
+37.67
+5.67
+41.09
+4.66
+36.63
+APN
+4.67
+36.08
+5.24
+37.78
+6.23
+41.75
+4.89
+37.15
+USHCN (×10−1)
+ManiDF
+4.90
+2.98
+3.94
+2.92
+6.33
+3.16
+5.05
+3.09
+tPatchGNN
+5.07
+3.13
+4.12
+3.05
+6.45
+3.21
+5.21
+3.13
+HyperIMTS
+5.10
+3.30
+4.27
+3.28
+6.42
+3.37
+5.26
+3.32
+APN
+5.69
+3.81
+4.76
+3.74
+7.05
+3.86
+5.82
+3.81
+Human Activity (×10−3)
+ManiDF
+2.28
+29.56
+2.39
+29.64
+3.13
+34.11
+2.57
+30.97
+tPatchGNN
+2.38
+30.52
+2.51
+30.56
+3.25
+35.00
+2.68
+31.87
+HyperIMTS
+2.86
+31.07
+2.97
+34.19
+3.70
+38.54
+3.05
+35.46
+APN
+2.49
+30.47
+2.59
+30.74
+3.47
+35.82
+2.82
+32.16
+High-distortion advantage over APN (0.6334 vs. 0.7050,
+∼10% relative reduction), and attains the best errors on Hu-
+man Activity (Overall MSE/MAE: 0.002569/0.030972) and
+MIMIC (notably in the High group). On PhysioNet, ManiDF
+stays competitive, suggesting explicit distortion modeling
+does not introduce adverse effects. Overall, these results
+support our motivation that irregular missing patterns affect
+the latent semantic space, and that distortion-aware restora-
+tion offers a principled alternative to TRC without injecting
+pseudo-temporal steps or synthetic synchronization.
+Appendix D: Dataset and Baseline Details
+D.1 Dataset Statistics
+Table 5: Statistics of the four datasets used for IMTSF. “Sam-
+ples” denotes the total number of sample sequences, “Vars”
+the number of variables, “Missing ratio” the proportion of
+missing observations, “Max length” the maximum sequence
+length, “Sample” the number of effective samples after pre-
+processing, and “Avg obs.” the average number of observa-
+tions per sample.
+Statistic
+PhysioNet
+USHCN
+Human Activity
+MIMIC
+Samples
+12,000
+26,736
+5,400
+23,457
+Vars
+41
+5
+12
+96
+Missing ratio
+85.7%
+95.0%
+75.0%
+96.7%
+Max length
+47
+337
+131
+96
+Sample
+11,981
+1,114
+1,359
+21,250
+Avg obs.
+308.6
+313.5
+362.2
+144.6
+We provide additional dataset-specific details for the
+IMTSF setting. All benchmarks are IMTS datasets span-
+ning healthcare, biomechanics, and climate science. We use
+a 6:2:2 train/validation/test split.
+• PhysioNet (Mortality Prediction Challenge 2012) con-
+sists of ICU records from the first 48 hours of stay, with
+36 irregularly sampled physiological variables and 5 static
+demographic features. For forecasting, we use observa-
+tions from the first 24 hours as context to predict mea-
+surements in the subsequent 24 hours.
+• MIMIC is a large-scale critical care database. We con-
+struct 48-hour ICU trajectories with 96 clinical variables
+per patient. The forecasting task uses the initial 24-hour
+window to predict the following 24 hours.
+• Human Activity contains 12 variables derived from ir-
+regular 3D localization signals collected by multiple sen-
+sors. We segment the raw streams into 5,400 samples,
+each spanning 4,000 milliseconds. For forecasting, the
+first 3,000 milliseconds are used to predict sensor values
+in the remaining 1,000 milliseconds.
+• USHCN includes daily measurements of 5 meteorologi-
+cal variables collected from 1,114 weather stations. Fol-
+lowing standard preprocessing, we retain 5% of obser-
+vations per station during 1996–1999 and chunk the
+data into 26,736 samples, each covering 25 consecutive
+months. For IMTSF, observations from the preceding 24
+months are used to predict climate variables in the subse-
+quent month.
+D.2 Dataset-Specific Experimental Settings
+To complement Table 1, we provide concise descriptions and
+code sources for the baselines used in our benchmark. The
+baselines span regular MTS forecasting and irregular mul-
+tivariate time-series forecasting (IMTSF), including models
+originally developed for other irregular-time-series tasks but
+
+
+applicable to forecasting after standard adaptation (e.g., us-
+ing prediction heads and utilizing timestamps/masks when
+supported). We primarily follow official implementations;
+otherwise, we rely on widely adopted community codebases
+and keep evaluation under the same protocol and data splits.
+(1) Regularly-Sampled MTS Forecasting Baselines:
+DLinear(Zeng et al. 2023)1 models trend and resid-
+ual/seasonal components with lightweight linear mappings
+and serves as a strong linear reference.
+TimesNet(Wu et al. 2023)2 captures multi-period temporal
+patterns via frequency-aware modeling blocks.
+PatchTST(Nie et al. 2023)3 performs patch-wise self-
+attention to improve long-range dependency modeling with
+efficient tokenization.
+Crossformer(Zhang and Yan 2023)4 explicitly models cross-
+dimension interactions to enhance multivariate forecasting.
+Graph WaveNet(Wu et al. 2019)5 combines temporal convo-
+lutions with adaptive graph learning to capture inter-variable
+dependencies.
+MTGNN(Wu et al. 2020)6 learns a data-driven dependency
+graph and integrates it with temporal modeling blocks.
+StemGNN(Cao et al. 2020)7 leverages spectral-temporal
+representations to model structured multivariate relations.
+CrossGNN(Huang et al. 2023)8 refines representations via
+cross-variable graph reasoning to improve robustness.
+FourierGNN(Yi et al. 2023)9 performs graph learning in
+the frequency domain to capture periodicity-aware depen-
+dencies.
+(2) IMTS Models Adapted for Forecasting
+GRU-D(Che et al. 2018)10 incorporates learnable decay to
+account for irregular time gaps and missing observations.
+SeFT(Horn et al. 2020)11 treats irregular observations as
+sets and applies permutation-invariant encoding for variable-
+length inputs.
+RainDrop(Zhang et al. 2022)12 exploits inter-variable cor-
+relations with graph-based attention for irregular clinical se-
+ries.
+Warpformer(Zhang et al. 2023)13 uses warping-based align-
+ment with Transformer-style modeling to handle heteroge-
+neous sampling patterns.
+mTAND(Shukla and Marlin 2021)14 embeds continuous
+timestamps and aggregates irregular observations via time-
+attention mechanisms.
+1Code: https://github.com/cure-lab/LTSF-Linear
+2Code: https://github.com/thuml/TimesNet
+3Code: https://github.com/yuqinie98/PatchTST
+4Code: https://github.com/Thinklab-SJTU/Crossformer
+5Code: https://github.com/nnzhan/Graph-WaveNet
+6Code: https://github.com/nnzhan/MTGNN
+7Code: https://github.com/microsoft/StemGNN
+8Code: https://github.com/hqh0728/CrossGNN
+9Code: https://github.com/aikunyi/FourierGNN
+10Code: https://github.com/zhiyongc/GRU-D
+11Code
+(SeFT/RainDrop):
+https://github.com/mims-harvard/
+Raindrop
+12Code: https://github.com/mims-harvard/Raindrop
+13Code: https://github.com/imJiawen/Warpformer
+14Code: https://github.com/reml-lab/mTAN
+(3) IMTS Forecasting Baselines
+Latent-ODE(Rubanova, Chen, and Duvenaud 2019)15
+evolves latent states in continuous time to enable forecast-
+ing from irregular observations.
+CRU(Schirmer et al. 2022)16 combines continuous-time
+state evolution with principled irregular updates (filtering-
+style inference).
+Neural Flow(Biloš et al. 2021)17 parameterizes continuous-
+time dynamics with flow-based transformations for flexible
+latent trajectories.
+tPatchGNN(Zhang et al. 2024)18 represents irregular se-
+quences via patching and time-adaptive graph reasoning,
+serving as a strong recent baseline.
+TimeCHEAT(Liu, Cao, and Chen 2025)19 improves ro-
+bustness under irregularity via patch-based modeling with
+channel-aware components.
+HyperIMTS(Li et al. 2025a)20 uses irregularity-aware mes-
+sage passing on a hypergraph to model temporal and variable
+dependencies.
+APN(Liu et al. 2026)20 provides a competitive recent base-
+line emphasizing adaptive modeling under irregular obser-
+vations.
+15Code: https://github.com/YuliaRubanova/latent_ode
+16Code:
+https://github.com/boschresearch/Continuous-
+Recurrent-Units
+17Code: https://github.com/mbilos/neural-flows-experiments
+18Code: https://github.com/usail-hkust/t-PatchGNN
+19Code: https://github.com/Alrash/TimeCHEAT
+20Code: https://github.com/Ladbaby/PyOmniTS
