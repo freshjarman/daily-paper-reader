@@ -1,0 +1,691 @@
+Title: AstroWM: Recursive World Modeling for Astronomical Transient Forecasting
+
+URL Source: https://arxiv.org/pdf/2612.24370v1
+
+Published Time: Wed, 16 Dec 2026 18:30:37 GMT
+
+Number of Pages: 17
+
+Markdown Content:
+# ASTRO WM: Recursive World Modeling for Astronomical Transient Forecasting 
+
+## Jingyi Liu 1 Ge-Peng Ji 2* Yulian Wu 3 Chong-Chong He 4
+
+## Salman Khan 2 Fahad Shahbaz Khan 2 Rao Muhammad Anwer 2 
+
+> 1
+
+KAUST 2 MBZUAI 3 NUS 4 Research School of Astronomy and Astrophysics, Australian National University 
+
+Project page: recursci.com/astrowm rise decline Peak brightness                                         
+
+> −7 d Now +6 d +13 d +19 d +28 d
+> detection limit (g)
+> past future g band r band Color Window Now +6 d +12 d
+> CRPS ↓MAE ↓
+> ATAT 0.986 1.281 AstroWM 0.908 1.239
+> Window Detectability Window Estimation Now +10 d +20 d +30 d
+> detectable NLL ↓IBS ↓
+> ICALD 0.277 0.03 6
+> AstroWM 0.237 0.020
+> Color Color Evolution Forecasting
+> CRPS ↓MAE ↓
+> ATAT 0.122 0.169 AstroWM 0.108 0.150
+> Now +10 d +20 d +30 d
+> redder bluer
+> Peak Time-to-Peak Prediction World Model Pretraining
+
+Figure 1. Conceptual figure: one world model, diverse forecasts. (1) Through astronomical world modeling, A STRO WM updates its latent dynamics as new observations arrive and forecast future states. Task-specific readouts extend the pretrained world model for three forecasting tasks: (2) when a transient will peak, (3) how long it will remain detectable, and (4) how its color will evolve. 
+
+## Abstract 
+
+We present ASTRO WM , an astronomical world model for transient forecasting. We build a recursive update–predict loop conditioned on elapsed time (when to observe) and ob-serving configuration (how to measure). To sustain this loop as the observation history grows, we continually reconfig-ure an updatable, bounded memory layer. This memory op-erates at two timescales: short-term buffering keeps recent contents, while long-term consolidation preserves a sum-mary of the past. The reconfigured memory corrects the pre-dicted state for subsequent forecasts. To explicitly regular-ize latent dynamics within this loop, we introduce two self-consistency principles: next-hop prediction aligns the pre-dicted state with the next observation-updated state, while multi-hop invariance encourages direct and composed fore-casts from the same initial state to agree at the same fu-ture time. To evaluate transient forecasting, we establish a benchmark using data from the Zwicky Transient Facil-ity. Across four benchmark tasks, ASTRO WM achieves su-
+
+> *
+
+Corresponding author: Ge-Peng Ji (gepengai.ji@gmail.com) 
+
+perior performance in comparisons involving 21 baselines. Further evaluation shows more stable and consistent latent evolution as the prediction interval increases. 
+
+## 1. Introduction 
+
+Astronomical transients, such as supernovae and tidal dis-ruption events, allow us to study astrophysical processes as they unfold [7, 25]. Their evolving emission provides in-sights into stellar explosions [96] and the disruption of stars by black holes [25]. Monitoring these events requires wide-field time-domain surveys to repeatedly image large regions of the sky [6], while characterizing them through timely follow-up observations places additional demands on lim-ited telescope resources [41]. Astronomers therefore need to anticipate when a transient will peak, how long it will remain detectable, and how its color will evolve. Recent advances in AI [1, 18] offer opportunities to learn from survey time series and forecast transient evolution from early observations [17, 44, 62], helping prioritize and schedule follow-up [77]. Existing time-series models for arXiv:2612.24370v1 [astro-ph.IM] 14 Dec 2026 transient forecasting broadly follow two paradigms. First, discriminative models classify events from their histories, learning temporal dynamics implicitly through category-label supervision [13, 58, 60]. These labels typically require spectroscopic follow-up with human involvement, and are therefore scarce [82]. More importantly, a transient may carry the same label at different stages of its evolution, so category labels offer limited discriminability between evolutionary states. Second, generative models reconstruct or forecast evolving light curves, applying supervision to decoded measurements in observation space [10, 62, 86]. While this supervision anchors predictions to time-varying targets, it couples state evolution and state decoding within a single prediction objective. Under this objective, latent-state discrepancies are penalized only through their effects on decoded predictions. Intuitively, both paradigms learn “what observations look like”, leaving latent dynamics only implicitly regularized. We instead study an observation-anchored paradigm for learning “how observations evolve” , with explicit regular-ization of latent dynamics. As shown in Figure 1, we in-troduce A STRO WM, an astronomical world model formu-lated as a recursive update–predict loop . This loop first predicts future states through latent dynamics, then updates memory with new observations to refine its state and con-tinue forecasting. Sustaining this loop as sparse, irregular observations accumulate presents three challenges below. 
+
+(a) The model must distinguish how a source evolves from how it is observed. In the interactive environment of general world models [31–33], actions can alter an object’s position, orientation, or motion. However, astronomy is primarily an observational science: transients themselves continue to evolve as time elapses, regardless of whether or how they are observed. We therefore reformulate action conditioning in terms of elapsed time and observing configuration, spec-ifying when and how the source is measured, respectively. 
+
+(b) The loop should manage a growing observation history as the transient evolves. We propose to maintain a shared, bounded memory throughout the loop, keeping its capacity fixed as new observations arrive. We continually reconfig-ure this memory at two timescales. Short-term buffering 
+
+retains recent observation records to support current-state updates. Long-term consolidation distills historical context into the memory under two policies: a writing policy con-trols how strongly each observation contributes, while a for-getting policy decides how quickly stored information de-cays. Through memory reconfiguration , we refine the pre-dicted state and use the updated state for subsequent fore-casts, closing the recursive loop. 
+
+(c) Lastly, reliable forecasting within the closed loop de-pends on consistent latent dynamics. We introduce two complementary self-consistency principles to explicitly regularize latent evolution. First, we adopt next-hop predic-tion to align the predicted state with the next observation-updated state. However, matching the next-hop state alone does not ensure that a direct forecast agrees with a sequence of shorter forecasts, even when both start from the same ini-tial state and target the same future time. We further propose 
+
+multi-hop invariance to encourage agreement between di-rect and composed predictions, without needing to acquire intermediate observations or human supervision. In short, we present ASTRO WM , an astronomical world model formulated as a recursive update–predict loop with latent regularization. Sustaining this loop relies on three key designs: (a) reformulating action conditioning in terms of elapsed time and observing configuration, (b) reconfig-uring bounded memory at short-long timescales, and (c) regularizing latent dynamics through self-consistency prin-ciples. Additionally, we establish an astronomical forecast-ing benchmark using survey data from the Zwicky Transient Facility [6]. Results show that A STRO WM outperforms 21 competing models across four transient forecasting tasks, with ablations showing improved predictive likelihood and consistency over long horizons. 
+
+## 2. Related Work 
+
+AI for transient forecasting. Existing work broadly spans three directions: (a) Perceiving what is observed. Mod-els address point-source detection and characterization [80], galaxy morphology [36, 83], strong-lens identification [48], and real/bogus classification [22]. Beyond these, recent foundation models learn transferable representations from astronomical images [76] and multimodal observations [65, 66], and vision-language model links images and language [95]. (b) Explaining why it appears. Simulation-based in-ference trains neural estimators on forward simulations [79] to infer source properties [21] to cosmological parameters [50]. (c) Modeling how it evolves. Classification spans re-current models of partial light curves [60] and image se-quences [14], continuous-time formulations [63], and mul-timodal fusion [74]. Label-free light-curve representations are learned through auto-encoding and generative modeling [10, 82]; transfer is explored via self-supervised pretraining [97] and time-series foundation models [53]. Reconstruc-tion and forecasting approaches further address quasar vari-ability [23], transient anomaly detection through flux pre-diction [61], light-curve extrapolation [86], and reconstruc-tion and peak-time forecasting [15]. Although some recur-rent forecasting models [8, 71, 86] update states at each observation, they do not maintain an independent memory layer to summarize the growing observation history. More importantly, their latent discrepancies are penalized only implicitly through their effects on decoded predictions. 
+
+Scientific world models. There is growing interest in ex-tending world models [20] beyond virtual environments to the natural sciences [84], with the aim of learning how phys-Memory reconfiguration Dynamics self-consistency Next-hop prediction si           
+
+> ŝi+1
+> si+1
+> qφ(s i,Δ)after observing o i+1
+> Lnhp
+> Multi-hop invariance si
+> ŝi+1
+> ŝi+ ρŝ
+> '
+> i+1
+> qφ(s i,Δ)qφ(s i,ρΔ )qφ(ŝi+ ρ, (1 −ρ )Δ)
+> Lmhi
+> titi+ρΔ ti+Δ
+> single long hop
+> ŝi+1
+
+pθ qφ   
+
+> peak | window | color regularize transformer
+> mSi
+> mFi…recent records Short-term buffering
+> Long-term consolidation +
+> low surprise gate writing high surprise gate writing
+> +
+> mLi−1
+> mLi
+> mLi−2
+> mFi−1
+> mFi
+> decay decay
+> - - observed flux — predicted flux
+> si
+> Downstream readouts multi short hops
+
+Astronomical World Modeling (A STRO WM) 
+
+> Update after observing Predict before observing current state
+
+Recursive update–predict loop   
+
+> predicted state §4.3 §4.4 §4.5
+
+Figure 2. Architecture of A STRO WM. [Center panel] The recursive update–predict loop updates the latent state from new arriving astronomical observations and forecasts future evolution (§3.1). [Left panel] Memory reconfiguration under two timescales (§3.3). [Right panel] Dynamics regularization under two self-consistency principles (§3.4). 
+
+ical and biological systems evolve and, where applicable, respond to interventions. Recent work spans earth-system forecasting [28, 55], physics-informed weather forecasting [64], predictive representation learning for collider physics [3], virtual-cell simulation under biological perturbations [85], and process-level modeling of multi-stage lithogra-phy [43]. Recent medical works learn anatomical structure from radiographs [94] or simulate treatment-conditioned tu-mor evolution [92]. These studies show the value of world models where real-world experiments are costly or limited, yet astronomy, where sources are observed passively rather than experimentally controlled, remains largely unexplored. 
+
+Our focus. We present A STRO WM, a world modeling framework for astronomical transient forecasting. Our main focus is on building a recursive update–predict loop and sustaining it through three complementary designs: (a) adapting world-model conditioning to astronomy through elapsed time and observing configuration, specifying when and how a source is observed; (b) maintaining an updatable, bounded memory layer to manage a growing observation history; and (c) learning reliable latent dynamics through explicit self-consistency regularization. 
+
+## 3. Methodology 
+
+3.1. Overview of ASTRO WM Astronomical transients themselves evolve regardless of whether or how they are observed. As shown in Figure 2, we formulate A STRO WM as a recursive update–predict loop conditioned on two variables: elapsed time and observ-ing configuration. The former specifies how far to advance the latent state, while the latter specifies how the source is measured. We next present a naive formulation of this loop, which we extend in the following subsections. 
+
+Preliminaries. A latent world model condenses an observa-tion history into a state and predicts how that state evolves [31–33]. We adapt this formulation to astronomical tran-sients. Each alert defines an observation step i, acquired at time ti. The representation model pθ updates the latent state 
+
+si from the accumulated observations o≤i:
+
+updates after observing: pθ (si | o≤i) . (1) We use ∆ ≥ 0 for the elapsed time, in days, between an earlier time and a later observation. Before the (i + 1) -th observation becomes available, the dynamics model qϕ
+
+predicts the future state ˆsi+1 using ∆ = ti+1 − ti:
+
+predicts before observing: qϕ(ˆ si+1 | si, ∆) . (2) To this end, ˆsi+1 is corrected after incorporating the new observation records to obtain si+1 , forming a recursive update–predict loop parameterized by θ and ϕ.
+
+3.2. Heterogeneous State Representation 
+
+Input encoding. At each observation step i, we map five input streams into latent representations, each with a dedi-cated encoder. (a) Photometry. A measurement Pi contains the difference flux and its reported uncertainty. An MLP encodes them into pi = fp(Pi) ∈ R32 . (b) Transient im-ages. We stack the science, reference, and difference im-age cutouts centered on the transient into a three-channel image Xi ∈ R3×63 ×63 . After per-channel normalization, a convolutional encoder fv maps it into a visual represen-tation xi = fv (Xi) ∈ R256 . (c) Elapsed time. For a past observation acquired at tj , we subtract its acquisition time from the current time ti, giving ∆ = ti − tj . Logarithmic Fourier features [78, 81] followed by a learned linear pro-jection with bias produce the embedding δ = ft(∆) ∈ R32 of 
+
+∆. (d) Observing configuration. This comprises the pass-band, limiting depth, seeing, exposure time, and instrument. An MLP jointly encodes these configurations Ci at step i
+
+into ci = fc(Ci) ∈ R32 . (e) Static context. It represents properties of the source and its environment that remain ap-proximately constant over the forecasting horizon. A con-volutional encoder extracts feature representations from the Pan-STARRS1 g/r/z image Xc ∈ R3×128 ×128 centered on the transient. An MLP combines these features with catalog attributes K ∈ R4 to obtain e = fe(Xc, K) ∈ R64 .
+
+Representation fusion. Input streams (a–d) together form the i-th observation record, whereas the static context (e) is shared by the whole event and enters the state update sepa-rately (Eqn. 6). A linear layer followed by layer normaliza-tion, fm, combines these four representations into a record state mF 
+
+> i
+
+. Time embeddings are recomputed relative to the latest observation at each step. We get fused features: 
+
+mF 
+
+> i
+
+= fm(︁ pi, xi, ci, δ)︁ . (3) 
+
+3.3. State Updates with Memory Reconfiguration 
+
+A transient’s history keeps growing over time. Retaining every observation preserves all evidence, but storage and per-alert computation grows with history length. We in-stead keep a bounded memory and reconfigure it when-ever a new observation arrives. This reconfiguration oper-ates at two timescales. (a) Short-term buffering retains the latest observations verbatim, preserving the recent evidence that determines the event’s current phase. (b) Long-term consolidation distills the history into a fixed-size memory vector under two policies: a writing policy controls how strongly each observation contributes, and a forgetting pol-icy decides how quickly stored content decays. Both poli-cies are inspired by research suggesting that prediction er-rors can favor hippocampal encoding [5] and that active for-getting can weaken memory traces over time [35]. The re-configured memory finally corrects the predicted state into the current state. We describe each design below. 
+
+Short-term buffering. To capture recent changes, we feed the fused features mF 
+
+> i
+
+of i-th observation and up to l − 1
+
+preceding observations into a standard transformer encoder 
+
+fs in chronological order. The normalized output token at observation i forms the short-term memory: 
+
+mS 
+
+> i
+
+= fs(︁ mF
+
+> i−l+1
+
+, . . . , mF
+
+> i
+
+)︁ . (4) 
+
+Long-term consolidation. We maintain a bounded mem-ory vector mL 
+
+> i
+
+, initialized to zero and updated once per incoming observation. Its update considers two choices: how much new evidence to write, and how much of the old trace to retain over time. (a) Surprise-gated writing policy. 
+
+Before incorporating observation i, we advance the previ-ous state si−1 by ∆ = ti − ti−1 to obtain the future state 
+
+ˆsi using the dynamics in §3.4. For the first observation, 
+
+ˆs1 = 0. The downstream task-specific head decodes this prior into a predictive distribution over the difference flux of observation i. We quantify surprise ri based on the log-likelihood gap between the measured flux yi and the most likely flux under this predictive distribution. Greater sur-prise triggers stronger writing through a gate with learnable 
+
+κ: gi = 1 − (1 + ri)−κ. (b) Time-aware forgetting pol-icy. Then, we map the elapsed time ∆ between consecutive observations to a forgetting rate ai, with a learnable decay timescale τ > 0: ai = 1 − e−∆/τ .
+
+Memory & state updating. We first use the forgetting rate 
+
+ai to scale the previous long-term memory by 1 − ai. The writing gate gi then combines this retained memory with the fused state mF 
+
+> i
+
+, using weights 1 − gi and gi, respectively: 
+
+mL 
+
+> i
+
+= (1 − gi) · (1 − ai) · mL 
+
+> i−1
+
++ gi · mF 
+
+> i
+
+. (5) Combining ˆsi with both updated memories and the static context e yields the current state si, completing the first stage of our recursive loop. Eqn. 1 can be extended as: 
+
+si = pθ(︁ ˆsi, mS 
+
+> i
+
+, mL 
+
+> i
+
+, e)︁ , (6) where pθ , for simplicity, is implemented using an MLP. 
+
+3.4. State Dynamics with Self-consistency 
+
+The other half of the recursive loop forecasts the future state over an elapsed time ∆ = ti+1 − ti. Since observations are irregularly spaced in time, the ∆ is arbitrary rather than fixed. A natural design is a arbitrary-horizon transition that takes ∆ as input and reaches any horizon in a single hop. Specifically, the dynamics model qϕ uses an MLP to predict the next state from si and ∆. When ∆ = 0 , i.e. , no time has elapsed, qϕ(s, 0) = s, which means the state does not change. Thus, Eqn. 2 is reformulated as: 
+
+ˆsi+1 = ˆ s(ti + ∆) = qϕ(si, ∆) . (7) This design is simple; the difficulty lies in learning latent dynamics. We thus propose two self-consistency principles to explicitly regularize the latent evolution. (a) First, next-hop prediction trains the dynamics to accurately predict the next-hop state. However, this principle alone does not en-sure agreement between a long prediction and a sequence of shorter ones. For example, starting from the same state, a single 10-day hop may disagree with a 4-day hop followed by a 6-day hop. (b) We thus introduce multi-hop invariance 
+
+to encourage predictions to reach the same future state re-gardless of how the interval is split, without incorporating intermediate observations. 
+
+Next-hop prediction. We train the dynamics model qϕ to anticipate the state obtained after the next observation, pro-viding supervision directly in latent space. With ∆, we min-imize the difference between the predicted and observation-updated states. To prevent this loss from reducing the mis-match by directly changing the state representations, the stop-gradient operator sg blocks gradients through both the Table 1. Dataset statistics. Data source: D1) ZTF Bright Transient Survey [24, 68]; D2) ZTF public alerts [67]; D3) Pan-STARRS1 images [16]; D4) ZTF forced photometry [57]; D5) ZTF exposure records from IRSA [56]. Here, #Trans. and #Obs. denote the number of detected transients and individual observations in each split, respectively, with periods given as the month/year of peak brightness.                                                     
+
+> Training split Validation split Testing split Transient forecasting task Source Period #Trans. #Obs. Period #Trans. #Obs. Period #Trans. #Obs. World model pretraining (§4.2) D1 ∼D3 06/2018 ∼12/2022 2,870 77,395 01/2023 ∼12/2023 537 13,141 01/2024 ∼03/2026 1,234 33,561 Time-to-peak prediction (§4.3) D1 ∼D3 06/2018 ∼12/2022 1,521 44,955 01/2023 ∼12/2023 299 8,042 01/2024 ∼01/2026 700 19,992 Detectability window estimation (§4.4) D1 ∼D5 06/2018 ∼12/2021 406 12,044 01/2022 ∼12/2022 101 3,498 01/2023 ∼12/2023 88 2,377 Color evolution forecasting (§4.5) D1 ∼D3 06/2018 ∼12/2022 2,620 74,506 01/2023 ∼12/2023 459 12,100 01/2024 ∼03/2026 1,039 31,188
+
+input state si and the target state si+1 , while retaining gra-dients through qϕ. The loss for next-hop prediction is: 
+
+Lnhp =⃦⃦ qϕ(︁ sg (si), ∆)︁ − sg (si+1 )⃦⃦ 22 (8) 
+
+Multi-hop invariance. We further encourage semigroup consistency: starting from the same state, a direct forecast over ∆ should agree with two successive forecasts over ρ·∆
+
+and (1 − ρ) · ∆, where ρ ∼ U (0 .2, 0.8) . We call the dis-agreement between the two resulting states the consistency gap and minimize their squared ℓ2 distance: 
+
+Lmhi =⃦⃦ qϕ(si, ∆) − qϕ(︁ qϕ(si, ρ · ∆) , (1 − ρ) · ∆)︁⃦⃦ 22 (9) 
+
+Learning objective. To this end, we pretrain A STRO WM on survey observations through the recursive update–predict loop. As new observations arrive, the model updates its latent state and predicts future states at queried times. To learn predictive and consistent dynamics, we complement flux supervision with the two latent regularizers introduced above. After pretraining, we then freeze A STRO WM and train only a prediction head ( i.e. , a single MLP) per task on its predicted dynamics and task-specific samples. Please refer to §4 for more experimental validations. 
+
+What Eqn. 9 guarantees. Two facts, proved in the ap-pendix §A, make this term more than a heuristic. (a) Ex-actness. Since qϕ(s, 0) = s, a zero residual in Eqn. 9 for ρ ∈ [0 .2, 0.8] already forces the full semigroup law 
+
+qϕ(︁ qϕ(s, a ), b )︁ = qϕ(s, a + b) for every split of every hori-zon up to 30 days; qϕ is then the solution operator of an autonomous ODE on the latent state. A single evaluation thus returns what an ODE solver obtains by integration. (b) 
+
+Error propagation. The forecast error at horizon ∆ is at most the residual of Eqn. 9 at ∆ plus (1 + L) times the error at ∆/2, with L a Lipschitz constant of qϕ(·, ∆/2) ; un-rolled, the error at a month is controlled by the error at the densely supervised short gaps and the residuals in between, and that residual is exactly Eqn. 9 at ρ = 12 , which we mon-itor at evaluation. Both facts concern the structure of the dynamics; the supervised losses fix their content. Under the semigroup law, an exact next-hop match carries over to every later alert, so Lnhp extends through Eqn. 9 to longer horizons, while the flux supervision ties those states to mea-sured fluxes. 
+
+## 4. Experiments 
+
+4.1. Benchmark Construction 
+
+Data collection. We reorganize astronomical observations from the Zwicky Transient Facility (ZTF [6]) into a tran-sient forecasting benchmark. Our sample comprises spec-troscopically classified transients with peak magnitude m ≤
+
+18 .5 in the ZTF g or r band from the ZTF Bright Transient Survey [24, 68]. For each transient, we collect its public alerts [67], each containing a photometric measurement Pi
+
+and an image triplet Xi, together with a pre-explosion Pan-STARRS1 g/r/z image [16] and its catalog attributes of the nearest Pan-STARRS1 source. 
+
+Temporal leakage control. As summarized in Table 1, we assign each transient to the training, validation, or test split by its year of peak brightness, with no peak year shared across splits. At each prediction step, the model uses all alerts from the same transient up to and including the cur-rent one. Static context is restricted to Pan-STARRS1 imag-ing and catalog attributes derived from pre-explosion obser-vations of the transient’s sky region. These restrictions pre-vent later observations from being used at prediction time. 
+
+Benchmark overview. We evaluate four aspects of world modeling for transient forecasting. During pretraining, we forecast how bright a source will be (§4.2). We then adapt the pretrained model in three downstream tasks: predicting when a source peaks (§4.3), how long it remains detectable (§4.4), and how its color changes (§4.5). See each section for more details and results as following. 
+
+4.2. World Model Pretraining 
+
+Task setup. Forecasting a transient’s future flux helps astronomers decide whether to continue monitoring [44]. Given past observations and a future observing time and conditions, A STRO WM predicts a difference-flux distribu-tion as a mixture of three Student-t distributions [47]. We treat each alert as an observation step and use the difference fluxes measured in subsequent alerts as prediction targets. Non-detections in the alert history carry no flux measure-ments and are excluded. 
+
+Baselines. We consider two categories of baselines that can be technically adapted to our setting. (a) Photometry-only models forecast light curves from the photometric Table 2. Results on world modeling pretraining (§4.2). The “ All transients ” group covers all test cases with peak magnitude m ≤ 18 .5.We also report three subsets defined by peak magnitude: saturated ( m < 13 ), bright-end ( 13 ≤ m < 14 .5), and nominal ( 14 .5 ≤ m ≤
+
+18 .5). Checkmarks indicate photometric (Phm.) and visual (Vis.) inputs. ↓ means lower is better, and the best in each column is bold.                                                                                                                                                                                                
+
+> All transients Saturated transients Bright-end transients Nominal transients
+> Model Venue Phm. Vis. NLL ↓RMSE ↓CRPS ↓NLL ↓RMSE ↓CRPS ↓NLL ↓RMSE ↓CRPS ↓NLL ↓RMSE ↓CRPS ↓
+> ODE-RNN [71] NeurIPS 19 ✓3.77 140.66 13.81 9.14 3266.35 1725.93 7.23 636.21 275.14 3.74 34.34 9.54 Neural Flows [8] NeurIPS 21 ✓4.24 213.86 43.22 11.32 4531.87 17282.70 11.31 1268.77 449.28 4.18 68.29 14.49 ATAT [13] A&A 24 ✓3.73 122.79 13.04 8.83 2795.66 1387.93 7.49 584.85 261.56 3.70 34.08 9.37 SELDON [86] AAAI 26 ✓3.78 152.04 14.98 9.94 3519.46 2053.11 7.43 711.53 318.33 3.75 35.84 9.95 MOSES [90] ICLR’26 ✓3.87 140.89 15.87 9.53 3242.29 1725.69 7.44 637.83 292.15 3.84 38.33 11.51 TiRex-2 [69] NeurIPS 26 ✓79.80 221.22 34.86 55.68 4905.94 2251.99 101.80 1011.97 522.58 79.70 79.31 28.38 NightLANP [15] arXiv 26 ✓8.12 142.67 25.55 10.60 3046.08 1835.05 91.96 734.76 441.37 7.58 54.74 20.15 I-JEPA [2] CVPR 23 ✓✓4.06 143.18 16.81 9.35 3266.82 1780.66 7.61 679.28 323.14 4.03 39.16 12.18 BTSbot [70] ApJ 24 ✓✓4.21 143.23 15.91 9.33 3305.34 1800.57 7.28 656.22 290.74 4.18 36.90 11.45 DreamerV3 [34] Nature 25 ✓✓4.31 142.23 16.99 9.88 3270.72 1941.19 8.03 652.52 317.10 4.28 38.05 12.15 ORACLE-2O [74] arXiv 26 ✓✓4.09 141.93 15.22 9.31 3276.56 1751.33 7.44 653.58 295.03 4.06 36.02 10.80
+> AstroWM Ours ✓✓3.51 114.69 11.46 8.46 2622.68 1232.93 6.91 528.03 217.72 3.48 32.36 8.29
+
+sequences, including continuous-time models for irregu-larly sampled series (ODE-RNN [71], Neural Flows [8]), a probabilistic forecaster for irregular multivariate series (MOSES [90]), light-curve models (ATAT [13], SELDON [86], NightLANP [15]), and a time-series foundation model (TiRex-2 [69]). (b) Multimodal models additionally read images. The original I-JEPA [2] reads images only, so we concatenate its visual representation with the photometric entries. DreamerV3 [34], BTSbot [70], and ORACLE-2O [74] natively support image and numerical inputs. None of the four directly forecasts flux. For a fair comparison, we attach the same flux head as A STRO WM to each model’s latent representation to predict the flux distribution. 
+
+Training recipe. Our A STRO WM is trained on a single NVIDIA A100 GPU with a batch size of eight for up to 60 epochs, using early stopping when the negative log-likelihood (NLL) [29] on validation set fails to improve for ten consecutive checks. For faster convergence and im-proved stability [88], we use Muon [45] for the majority of parameters and AdamW [54] for the remaining parameters, with respective learning rates of 7.5e-3 and 1e-3. For both optimizers, we use a cosine annealing schedule and set the weight decay to 0.01. Unless otherwise specified, we use the official implementations and recommended settings for all competing baselines, without additional changes. 
+
+Evaluation metrics. Following probabilistic forecasting evaluations [89], we assess both distributional and point prediction accuracy. NLL evaluates the predictive density at the observed flux; lower values indicate higher density assigned to the observations. The continuous ranked proba-bility score (CRPS) [27] compares the predicted probability that flux falls below each threshold with whether the ob-served flux does, integrating the squared differences over all thresholds. Lower CRPS indicates better agreement be-tween the full predictive distribution and the observed flux. slow growth NLL 10 15 20 25 30 3.5 3.6 3.7 3.8 3.9 3.45 3.79 3.85 w/o both w/o L nhp   
+
+> w/o L mhi
+> full loss Elapsed time slope  ≈ 1.16 slope ≈0.57 Consistency gap 123.75 7.5 15 30 024682.27 1.86 4.98 3.04 8.29 4.63 Elapsed time
+
+Figure 3. Dynamics quality. We report output-space NLL (left) and latent-space consistency gap (right) over ∆ (days). 
+
+Root-mean-square error (RMSE) [26] is the square root of the average squared difference between the predictive mean and the observed flux. Lower RMSE indicates more accu-rate mean flux predictions. CRPS and RMSE are reported in nanomaggies (nMgy), while NLL is dimensionless. 
+
+Benchmark results. As shown in Table 2, we compare A S-
+
+TRO WM with seven photometry-only and four multimodal baselines on world modeling pretraining. We consistently achieve the lowest NLL, RMSE, and CRPS among all com-peting methods, both overall and three sub-regime bench-marks. Compared with ATAT, the strongest baseline on all transient, it reduces NLL by 6.27% , RMSE by 7.06%, and the CRPS by 13.79%, respectively. The joint gains indicate that improved distributional fit is accompanied by more ac-curate mean flux predictions across the samples. 
+
+Dynamics quality. We assess two behaviors of learned dynamics: how well they predict future flux, and whether their multi-hop predictions are consistent. In Figure 3, we compare the full mode with three variants, without Lnhp ,without Lmhi , or without both, while retaining flux super-vision. The left panel measures future-flux prediction using Table 3. Ablation study (§4.2). Red values mean the percentage increase in each metric relative to the last row (full model).                                              
+
+> Variant (No.) NLL ↓RMSE ↓CRPS ↓
+> w/o long-term consolidation (#1) 3.80 -8.26% 128.07 -11.67% 12.09 -5.50%
+> shuffled gates giin writing policy (#2) 3.59 -2.28% 144.39 -25.90% 13.24 -15.53%
+> shuffled gates aiin forgetting policy (#3) 3.58 -1.99% 125.81 -9.70% 12.17 -6.20%
+> w/o short-term buffering (#4) 3.64 -3.70% 124.89 -8.89% 12.57 -9.69%
+> w/o transient images (#5) 3.62 -3.13% 129.99 -13.34% 12.32 -7.50%
+> w/o static context (#6) 3.54 -0.85% 128.60 -12.13% 11.96 -4.36%
+> ASTRO WM (Ours) 3.51 114.69 11.46
+
+NLL, where lower values indicate better predictive likeli-hood. The full model consistently achieves the lowest NLL across all elapsed-time horizons ∆, yielding the bottom red curve throughout. The right panel measures the latent-space consistency gap between direct and two-hop state predic-tions. With multi-hop loss Lmhi retained, we reduce this gap across different ∆; for example, from 8.29 to 4.63 at 30 days. The shallower overall slope of the red curve indicates that Lmhi limits the growth of the consistency gap, with a larger absolute benefit at longer ∆. This suggests that the loss helps stabilize latent evolution by keeping direct and multi-hop predictions more consistent. 
+
+Ablation study. Table 3 compares six variants by the com-ponent they examine. Removing long-term consolidation while keeping the remaining architecture unchanged (#1) causes the largest NLL degradation (8.26%), while RMSE and CRPS also worsen. This supports explicit long-term history management alongside state evolution. We further shuffle the writing gates gi (#2) and forgetting gates ai
+
+(#3) to break their alignment with surprise and elapsed time 
+
+∆, respectively. Shuffled writing causes the largest RMSE degradation (25.90%) and performs worse than removing long-term consolidation on this metric, highlighting the im-portance of aligning writes with surprise. Shuffled forget-ting also worsens all three metrics relative to the full model, supporting time-aware decay in the forgetting gates. We further observe that removing long-term consolidation (#1) causes greater degradation in NLL and RMSE, whereas re-moving short-term buffers (#4) causes greater degradation in CRPS (9.69% vs. 5.50%). This suggests that short-term buffers help the predictive distribution better match observations. Photometry remains the primary input, and removing either the image inputs (#5) or the static context (#6) leads to consistently lower performance across all three metrics, suggesting that these inputs serve as complemen-tary evidence on top of photometry. 
+
+4.3. Time-to-Peak Prediction 
+
+Task setup. Predicting the peak time of a Type Ia supernova helps schedule follow-up before maximum light [73], when observations constrain the explosion and progenitor system 
+
+Table 4. Results on time-to-peak prediction (§4.3).                                                               
+
+> Model Venue Phm. Vis. CRPS ↓MAE ↓
+> (a) Task-specific retraining
+> SALT3 [46] ApJ 21 ✓1.282 -41.19% 1.734 -39.95%
+> Rainbow [72] A&A 24 ✓1.771 -95.04% 2.353 -89.91%
+> Superphot+ [19] ApJ 24 ✓3.315 -265.09% 3.768 -204.12%
+> (b) Linear probing †
+> ATAT [13] A&A 24 ✓0.986 -8.59% 1.281 -3.39%
+> MOSES [90] ICLR 26 ✓1.371 -50.99% 1.715 -38.42%
+> BTSbot [70] ApJ 24 ✓✓1.529 -68.39% 1.941 -56.66%
+> ORACLE-2O [74] arXiv 26 ✓✓1.536 -69.16% 1.938 -56.42%
+> ASTRO WM (photometry-only) ✓0.929 -2.31% 1.262 -1.86%
+> ASTRO WM (multimodal) ✓✓0.908 1.239
+> †The appendix §C provides the full comparison across all three downstream tasks.
+
+[12, 59]. Given the available observations, A STRO WM uses predicted future states to estimate a distribution over the days remaining until peak in a specified band. We se-lect spectroscopically confirmed Type Ia supernovae from [24] and obtain their reference peak times by fitting a Bazin function [4] to the complete ZTF light curves, keeping those within five days of the catalog peak date. 
+
+Evaluation. As shown in Table 4, we retrain three task-specific models [19, 46, 72] that can be adapted to time-to-peak prediction. We further compare two variants of A S-
+
+TRO WM (photometry-only and multimodal) with four lead-ing pretrained models [13, 70, 74, 90] selected from Table 2 under the same linear-probing protocol, freezing each base model and training only a task-specific prediction head. We evaluate the full predictive distribution using CRPS, ap-proximated from predictive quantiles [11]. Both metrics are reported in days. To assess peak timing accuracy, we further report the mean absolute error (MAE) [26] between the predictive median and the reference time to peak. 
+
+Downstream results. The photometry-only variant of A S-
+
+TRO WM outperforms all competing models in Table 4, achieving a CRPS of 0.929 days and an MAE of 1.262 days. Adding visual inputs further reduces CRPS by 2.31% and MAE by 1.86%, yielding the lowest errors of 0.908 and 1.239 days. Our multimodal variant achieves a CRPS 8.59% lower than that of ATAT [13], the strongest linear-probing baseline, and an MAE 39.95% lower than that of SALT3 [46], the best task-specific competitor. 
+
+4.4. Detectability Window Estimation 
+
+Task setup. Knowing how long a transient will remain de-tectable helps avoid missing fading targets and plan observ-ing resources ahead of time [73]. This task estimates how long a transient remains detectable before fading below the detection limit. AI models read the predicted future states and observing conditions to output a survival curve, giv-ing the probability that the window has not ended at each future horizon. We construct window labels by comparing Table 5. Results of detectability window prediction (§4.4).                                                                         
+
+> Model Venue Phm. Vis. NLL ↓IBS ↓
+> (a) Task-specific retraining
+> NFM-PF [87] NeurIPS 23 ✓0.360 -51.90% 0.059 -195.00%
+> CoxSig [9] ICML 24 ✓0.563 -137.55% 0.115 -475.00%
+> ConSurv [49] NeurIPS 24 ✓0.313 -32.07% 0.036 -80.00%
+> ICALD [75] ICLR 26 ✓0.277 -16.88% 0.036 -80.00%
+> cenreg [91] ICML 26 ✓0.376 -58.65% 0.033 -65.00%
+> (b) Linear probing
+> ATAT [13] A&A 24 ✓0.312 -31.65% 0.034 -70.00%
+> MOSES [90] ICLR 26 ✓0.329 -38.82% 0.040 -100.00%
+> BTSbot [70] ApJ 24 ✓✓0.844 -256.12% 0.044 -120.00%
+> ORACLE-2O [74] arXiv 26 ✓✓0.324 -36.71% 0.038 -90.00%
+> ASTRO WM ( photometry-only )✓0.242 -2.11% 0.023 -15.00%
+> ASTRO WM ( multimodal )✓✓0.237 0.020
+
+measured fluxes with the detection limit [56, 57]. This com-parison places the window end between the last detectable observation and the first subsequent non-detection. 
+
+Evaluation. In Table 5, we compare both variants of A S-
+
+TRO WM against five task-specific models [9, 49, 75, 87, 91] and four pretrained models [13, 70, 74, 90] under the same linear-probing protocol as described in §4.3. We use NLL to assess how well the predicted distribution of window du-ration fits the observed windows. We also report the inte-grated Brier score (IBS) [30], which averages squared errors between predicted detectability probabilities and observed binary outcomes across cases and future times where de-tectability status is known. Both metrics are dimensionless, as they represent normalized probabilities. 
+
+Downstream results. Our multimodal variant reduces NLL from 0.242 to 0.237 (2.11%) and IBS from 0.023 to 0.020 (15.00%) relative to the photometry-only one. Both variants outperform the competing baselines. Against the strongest baseline for each metric, A STRO WM (multimodal) lowers NLL by 16.88% compared with ICALD [75] and IBS by 65.00% compared with cenreg [91]. 
+
+4.5. Color Evolution Forecasting 
+
+Task setup. The ( g − r) color is the difference between a transient’s magnitudes in the g and r photometric bands. It reflects the temperature of the emitting material and thus reveals the thermal evolution and the physical phase of a transient [40]. Given the observations available so far and a future query time, the task is to predict a probability distri-bution over the transient’s ( g − r) color at that time. Color labels are constructed from ZTF public alerts [67], using g-band and r-band difference fluxes measured for the same transient on the same day. 
+
+Evaluation. We report the results on three task-specific models [72, 89, 93] and four pretrained models [13, 70, 74, 90]. We use CRPS for the predictive color distribution and MAE for the predictive mean. Both metrics are reported in magnitudes (mag), a logarithmic measure of brightness. 
+
+Downstream results. Our two variants outperform all base-
+
+Table 6. Results of color evolution forecasting (§4.5).                                                               
+
+> Model Venue Phm. Vis. CRPS ↓MAE ↓
+> (a) Task-specific retraining
+> Rainbow [72] A&A 24 ✓0.327 -202.78% 0.428 -185.33%
+> ProFITi [89] AAAI 25 ✓0.150 -38.89% 0.195 -30.00%
+> LLapDiff [93] ICML 26 ✓0.317 -193.52% 0.348 -132.00%
+> (b) Linear probing
+> ATAT [13] A&A 24 ✓0.122 -12.96% 0.169 -12.67%
+> MOSES [90] ICLR 26 ✓0.180 -66.67% 0.237 -58.00%
+> BTSbot [70] ApJ 24 ✓✓0.203 -87.96% 0.228 -52.00%
+> ORACLE-2O [74] arXiv 26 ✓✓0.271 -150.93% 0.288 -92.00%
+> ASTRO WM (photometry-only) ✓0.109 -0.93% 0.151 -0.67%
+> ASTRO WM (multimodal) ✓✓0.108 0.150
+
+lines in Table 6, with only 0.001 mag separating them on each metric. This small gap is consistent with the view that color forecasting is largely a light-curve extrapolation prob-lem, for which multiband photometry already carries most of the necessary information, leaving limited room for vi-sual inputs to help. The multimodal variant reduces CRPS by 12.96% (0.014 mag) and MAE by 12.67% (0.019 mag) relative to ATAT [13]. 
+
+## 5. Conclusion 
+
+We presented A STRO WM, a world modeling framework for astronomical transient forecasting built around a recursive update–predict loop. Experiments across four forecasting tasks show encouraging results compared with the evalu-ated baselines. Our ablations suggest that how observations are incorporated and retained matters for subsequent fore-casts, while explicit self-consistency regularization can im-prove predictive likelihood and agreement between direct and composed predictions. These findings support the po-tential of combining selective memory updates with latent regularization to sustain recursive forecasting of bright tran-sients from survey observations. 
+
+Outlooks. We see two promising directions. (a) Beyond ZTF transients. The formulation is not limited to one sur-vey: pass-band and limiting depth enter as observing con-ditions, so the same model can in principle read LSST data [42] if pass-bands are encoded by wavelength rather than as categoris. The benchmark contains only bright, spec-troscopically classified transients. Extending it to fainter, unclassified alerts and to stochastic variables such as active galactic nuclei [23] would test how far a pretrained model transfers, and would demand better encoding [51] and align-ment [52] of heterogeneous data. (b) World modeling of simulations. Numerical simulations [37] offer what obser-vations cannot: full states of a system under controlled in-terventions. A world model can then act as a learned in-tegrator for the most expensive sub-processes. In star-by-star galaxy simulations, hot, fast-moving supernova ejecta force very short time steps; a deep-learning surrogate for the supernova shell expansion [38] cuts the cost by about 75% while reproducing the star formation history [39]. The update-predict loop of A STRO WM fits this task: the state is updated from the simulated gas around the explosion, and the transition replaces many short integration steps with one longer global step. 
+
+## References 
+
+[1] Abdul Fatir Ansari, Lorenzo Stella, Caner Turkmen, Xiyuan Zhang, Pedro Mercado, Huibin Shen, Oleksandr Shchur, Syama Sundar Rangapuram, Sebastian Pineda Arango, Shubham Kapoor, et al. Chronos: Learning the language of time series. arXiv preprint arXiv:2403.07815 , 2024. 1 [2] Mahmoud Assran, Quentin Duval, Ishan Misra, Piotr Bo-janowski, Pascal Vincent, Michael Rabbat, Yann LeCun, and Nicolas Ballas. Self-supervised learning from images with a joint-embedding predictive architecture. In 2023 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 15619–15629. IEEE, 2023. 6, 17 [3] Jai Bardhan, Radhikesh Agrawal, Abhiram Tilak, Cyrin Neeraj, and Subhadip Mitra. Hep-jepa: A foundation model for collider physics. In ICLR Workshops , 2025. 3 [4] G Bazin, N Palanque-Delabrouille, J Rich, V Ruhlmann-Kleider, E Aubourg, L Le Guillou, P Astier, C Balland, S Basa, RG Carlberg, et al. The core-collapse rate from the su-pernova legacy survey. Astronomy & Astrophysics , 499(3): 653–660, 2009. 7 [5] Oded Bein, Katherine Duncan, and Lila Davachi. Mnemonic prediction errors bias hippocampal states. Nature communi-cations , 11(1):3451, 2020. 4 [6] Eric C Bellm, Shrinivas R Kulkarni, Matthew J Graham, Richard Dekany, Roger M Smith, Reed Riddle, Frank J Masci, George Helou, Thomas A Prince, Scott M Adams, et al. The zwicky transient facility: system overview, per-formance, and first results. Publications of the Astronomical Society of the Pacific , 131(995):018002, 2019. 1, 2, 5 [7] Melina C Bersten, Gast´ on Folatelli, Federico Garc´ ıa, Schuyler D Van Dyk, Omar Gustavo Benvenuto, M Orel-lana, V Buso, JL S´ anchez, M Tanaka, K Maeda, et al. Asurge of light at the birth of a supernova. Nature , 554(7693): 497–499, 2018. 1 [8] Marin Biloˇ s, Johanna Sommer, Syama Sundar Rangapuram, Tim Januschowski, and Stephan G¨ unnemann. Neural flows: Efficient alternative to neural odes. Advances in neural in-formation processing systems , 34:21325–21337, 2021. 2, 6, 17 [9] Linus Bleistein, Van-Tuan Nguyen, Adeline Fermanian, and Agathe Guilloux. Dynamical survival analysis with con-trolled latent states. arXiv preprint arXiv:2401.17077 , 2024. 8, 17 [10] Kyle Boone. Parsnip: Generative models of transient light curves with physics-enabled deep learning. The Astronomi-cal Journal , 162(6):275, 2021. 2 [11] Johannes Bracher, Evan L Ray, Tilmann Gneiting, and Nicholas G Reich. Evaluating epidemic forecasts in an in-terval format. PLoS computational biology , 17(2):e1008618, 2021. 7 [12] J Burke, M Andrews, DA Howell, DJ Sand, RC Amaro, PJ Brown, JE Andrews, KA Bostroem, Y Dong, J Haislip, et al. Early lightcurves of type ia supernovae are consistent with nondegenerate progenitor companions. The Astrophysical Journal , 994(1):87, 2025. 7 [13] G Cabrera-Vives, Daniel Moreno-Cartagena, Nicol´ as As-torga, I Reyes-Jainaga, F F¨ orster, P Huijse, J Arredondo, AM Mu˜ noz Arancibia, A Bayo, M Catelan, et al. Atat: Astro-nomical transformer for time series and tabular data. Astron-omy & Astrophysics , 689:A289, 2024. 2, 6, 7, 8, 17 [14] Rodrigo Carrasco-Davis, Guillermo Cabrera-Vives, Fran-cisco F¨ orster, Pablo A Est´ evez, Pablo Huijse, Pavlos Pro-topapas, Ignacio Reyes, Jorge Mart´ ınez-Palomera, and Crist´ obal Donoso. Deep learning for image sequence clas-sification of astronomical events. Publications of the Astro-nomical Society of the Pacific , 131(1004):108006, 2019. 2 [15] Siddharth Chaini, Federica B Bianco, and Ashish Maha-bal. Probabilistic data-driven modelling of astrophysical transients: The neural process family for ultrafast and class-agnostic light curve reconstruction with nightlanp. arXiv preprint arXiv:2605.27527 , 2026. 2, 6, 17 [16] Kenneth C Chambers, EA Magnier, N Metcalfe, HA Flewelling, ME Huber, CZ Waters, L Denneau, PW Draper, D Farrow, DP Finkbeiner, et al. The pan-starrs1 surveys. 
+
+arXiv preprint arXiv:1612.05560 , 2016. 5 [17] Tom Charnock and Adam Moss. Deep recurrent neural net-works for supernovae classification. The Astrophysical Jour-nal Letters , 837(2):L28, 2017. 1 [18] Abhimanyu Das, Weihao Kong, Rajat Sen, and Yichen Zhou. A decoder-only foundation model for time-series forecast-ing. arXiv preprint arXiv:2310.10688 , 2023. 1 [19] Kaylee M de Soto, V Ashley Villar, Edo Berger, Sebastian Gomez, Griffin Hosseinzadeh, Doug Branton, Sandro Cam-pos, Melissa DeLucchi, Jeremy Kubica, Olivia Lynn, et al. Superphot+: Real-time fitting and classification of supernova light curves. The Astrophysical Journal , 974(2):169, 2024. 7, 17 [20] Jingtao Ding, Yunke Zhang, Yu Shang, Yuheng Zhang, Ze-fang Zong, Jie Feng, Yuan Yuan, Hongyuan Su, Nian Li, Nicholas Sukiennik, et al. Understanding world or predict-ing future? a comprehensive survey of world models. ACM Computing Surveys , 58(3):1–38, 2025. 2 [21] Yicun Duan, Xinyue Li, Camille Avestruz, Jeffrey Regier, LSST Dark Energy Science Collaboration, et al. Neu-ral posterior estimation for cataloging astronomical images from the legacy survey of space and time. arXiv preprint arXiv:2510.15315 , 2025. 2 [22] Dmitry A Duev, Ashish Mahabal, Frank J Masci, Matthew J Graham, Ben Rusholme, Richard Walters, Ishani Karmarkar, Sara Frederick, Mansi M Kasliwal, Umaa Rebbapragada, et al. Real-bogus classification for the zwicky transient facil-ity using deep learning. Monthly Notices of the Royal Astro-nomical Society , 489(3):3582–3590, 2019. 2 [23] Joshua Fagin, Ji Won Park, Henry Best, James HH Chan, KE Saavik Ford, Matthew J Graham, V Ashley Villar, Shirley Ho, and Matthew O’Dowd. Latent stochastic dif-ferential equations for modeling quasar variability and infer-ring black hole properties. The Astrophysical Journal , 965 (2):104, 2024. 2, 8 [24] C Fremling, AA Miller, Y Sharma, Alison Dugas, DA Per-ley, K Taggart, Jesper Sollerman, Ariel Goobar, ML Graham, JD Neill, et al. The zwicky transient facility bright transient survey. i. spectroscopic classification and the redshift com-pleteness of local galaxy catalogs. The Astrophysical Jour-nal , 895(1):32, 2020. 5, 7 [25] S Gezari, R Chornock, A Rest, ME Huber, K Forster, Edo Berger, Peter J Challis, JD Neill, DC Martin, T Heckman, et al. An ultraviolet–optical flare from the tidal disruption of a helium-rich stellar core. Nature , 485(7397):217–220, 2012. 1 [26] Tilmann Gneiting. Making and evaluating point forecasts. 
+
+Journal of the American Statistical Association , 106(494): 746–762, 2011. 6, 7 [27] Tilmann Gneiting and Adrian E Raftery. Strictly proper scor-ing rules, prediction, and estimation. Journal of the Ameri-can statistical Association , 102(477):359–378, 2007. 6 [28] Junchao Gong, Kaiyi Xu, Wangxu Wei, Siwei Tu, Jingyi Xu, Zili Liu, Hang Fan, Zhiwang Zhou, Tao Han, Yi Xiao, et al. Earth-o1: A grid-free observation-native atmospheric world model. arXiv preprint arXiv:2605.06337 , 2026. 3 [29] Irving John Good. Rational decisions. Journal of the Royal Statistical Society: Series B (Methodological) , 14(1):107– 114, 1952. 6 [30] Erika Graf, Claudia Schmoor, Willi Sauerbrei, and Martin Schumacher. Assessment and comparison of prognostic clas-sification schemes for survival data. Statistics in medicine ,18(17-18):2529–2545, 1999. 8 [31] David Ha and J¨ urgen Schmidhuber. Recurrent world models facilitate policy evolution. In NeurIPS , 2018. 2, 3 [32] Danijar Hafner, Timothy Lillicrap, Ian Fischer, Ruben Ville-gas, David Ha, Honglak Lee, and James Davidson. Learning latent dynamics for planning from pixels. In International conference on machine learning , pages 2555–2565. PMLR, 2019. [33] Danijar Hafner, Timothy Lillicrap, Jimmy Ba, and Moham-mad Norouzi. Dream to control: Learning behaviors by la-tent imagination. In ICLR , 2020. 2, 3 [34] Danijar Hafner, Jurgis Pasukonis, Jimmy Ba, and Timothy Lillicrap. Mastering diverse control tasks through world models. Nature , 640(8059):647–653, 2025. 6, 17 [35] Oliver Hardt, Karim Nader, and Lynn Nadel. Decay happens: the role of active forgetting in memory. Trends in cognitive sciences , 17(3):111–120, 2013. 4 [36] Ryan Hausen and Brant E Robertson. Morpheus: A deep learning framework for the pixel-level analysis of astronom-ical image data. The Astrophysical Journal Supplement Se-ries , 248(1):20, 2020. 2 [37] Chong-Chong He, Benjamin D. Wibking, Aditi Vijayan, Mark R. Krumholz, and Pak Shing Li. A novel algorithm for GPU-accelerated particle-mesh interactions implemented in the QUOKKA code. The Open Journal of Astrophysics , 9, 2026. 8 [38] Keiya Hirashima, Kana Moriwaki, Michiko S. Fujii, Yu-taka Hirai, Takayuki R. Saitoh, and Junichiro Makino. 3D-Spatiotemporal forecasting the expansion of supernova shells using deep learning towards high-resolution galaxy simulations. Monthly Notices of the Royal Astronomical So-ciety , 526(3):4054–4066, 2023. 9 [39] Keiya Hirashima, Kana Moriwaki, Michiko S. Fujii, Yutaka Hirai, Takayuki R. Saitoh, Junichiro Makino, Ulrich P. Stein-wandel, and Shirley Ho. ASURA-FDPS-ML: Star-by-star Galaxy Simulations Accelerated by Surrogate Modeling for Supernova Feedback. The Astrophysical Journal , 987(1):86, 2025. 9 [40] Ido Irani, Jonathan Morag, Avishay Gal-Yam, Eli Waxman, Steve Schulze, Jesper Sollerman, K-Ryan Hinds, Daniel A Perley, Ping Chen, Nora L Strotjohann, et al. The early ul-traviolet light curves of type ii supernovae and the radii of their progenitor stars. The Astrophysical Journal , 970(1):96, 2024. 8 [41] EEO Ishida, R Beck, S Gonz´ alez-Gait´ an, RS de Souza, A Krone-Martins, JW Barrett, N Kennamer, R Vilalta, JM Burgess, B Quint, et al. Optimizing spectroscopic follow-up strategies for supernova photometric classification with active learning. Monthly Notices of the Royal Astronomical Society , 483(1):2–18, 2019. 1 [42] ˇZeljko Ivezi´ c, Steven M. Kahn, J. Anthony Tyson, Bob Abel, Emily Acosta, Robyn Allsman, David Alonso, Yusra Al-Sayyad, Scott F. Anderson, John Andrew, et al. LSST: From Science Drivers to Reference Design and Anticipated Data Products. The Astrophysical Journal , 873(2):111, 2019. 8 [43] Yuqi Jiang, Yumeng Liu, Zimu Li, Jinyuan Deng, Qian Jin, Yucheng Cui, Yu Li, Xunzhao Yin, Qi Sun, and Cheng Zhuo. Lithodreamer: A physics-informed world model for multi-stage computational lithography. In ICML , 2026. 3 [44] Natalya Johnson, Niharika Sravan, R Weizmann Kien-drebeogo, Michael W Coughlin, Derek Davis, Andrew Toivonen, Theophile Jegou Du Laz, Ethan Erb, Tom´ as Ahu-mada, Tyler Barna, et al. Low-latency forecasts of kilonova light curves for rubin and ztf. Publications of the Astronom-ical Society of the Pacific , 138(1):014103, 2026. 1, 5 [45] Keller Jordan, Yuchen Jin, Vlado Boza, Jiacheng You, Franz Cesista, Laker Newhouse, and Jeremy Bernstein. Muon: An optimizer for hidden layers in neural networks, 2024. URL https://kellerjordan. github. io/posts/muon , 6(3):4, 2024. 6 [46] WD Kenworthy, DO Jones, M Dai, R Kessler, D Scolnic, D Brout, MR Siebert, JDR Pierel, KG Dettman, G Dimitriadis, et al. Salt3: An improved type ia supernova model for mea-suring cosmic distances. The Astrophysical Journal , 923(2): 265, 2021. 7, 17 [47] Kenneth L Lange, Roderick JA Little, and Jeremy MG Tay-lor. Robust statistical modeling using the t distribution. Jour-nal of the American Statistical Association , 84(408):881– 896, 1989. 5 [48] Franc ¸ois Lanusse, Quanbin Ma, Nan Li, Thomas E Collett, Chun-Liang Li, Siamak Ravanbakhsh, Rachel Mandelbaum, and Barnab´ as P´ oczos. Cmu deeplens: deep learning for automatic image-based galaxy–galaxy strong lens finding. 
+
+Monthly Notices of the Royal Astronomical Society , 473(3): 3895–3906, 2018. 2 [49] Dongjoon Lee, Hyeryn Park, and Changhee Lee. Toward a well-calibrated discrimination via survival outcome-aware contrastive learning. Advances in Neural Information Pro-cessing Systems , 37:30985–31014, 2024. 8, 17 [50] Pablo Lemos, Miles Cranmer, Muntazir Abidi, ChangHoon Hahn, Michael Eickenberg, Elena Massara, David Yallup, and Shirley Ho. Robust simulation-based inference in cos-mology with bayesian neural networks. Machine Learning: Science and Technology , 4(1):01LT01, 2023. 2 [51] Jindong Li, Yali Fu, Jiahong Liu, Linxiao Cao, Wei Ji, Menglin Yang, Irwin King, and Ming-Hsuan Yang. Discrete tokenization for multimodal llms: A comprehensive survey. 
+
+IEEE Transactions on Pattern Analysis and Machine Intelli-gence , 2026. 8 [52] Songtao Li and Hao Tang. Multimodal alignment and fusion: A survey. International Journal of Computer Vision , 134: 103, 2026. 8 [53] Weijian Li, Hong-Yu Chen, Nabeel Rehemtulla, Ved G Shah, Dongho Kim, Dennis Wu, Qinjie Lin, Adam A Miller, and Han Liu. Starembed: benchmarking time series foundation models on astronomical observations of variable stars. arXiv preprint arXiv:2510.06200 , 2025. 2 [54] Ilya Loshchilov and Frank Hutter. Decoupled weight decay regularization. arXiv preprint arXiv:1711.05101 , 2017. 6 [55] Junwei Luo, Shuai Yuan, Zhenya Yang, Yansheng Li, Zhe Liu, and Hengshuang Zhao. Eo-wm: A physically informed world model for probabilistic earth observation forecasting. In NeurIPS , 2026. 3 [56] Frank J Masci, Russ R Laher, Ben Rusholme, David L Shupe, Steven Groom, Jason Surace, Edward Jackson, Serge Monkewitz, Ron Beck, David Flynn, et al. The zwicky tran-sient facility: Data processing, products, and archive. Publi-cations of the Astronomical Society of the Pacific , 131(995): 018003, 2019. 5, 8 [57] Frank J Masci, Russ R Laher, Benjamin Rusholme, David Shupe, Roberta Paladini, Steve Groom, Avery Wold, Adam A Miller, and Andrew Drake. A new forced photom-etry service for the zwicky transient facility. arXiv preprint arXiv:2305.16279 , 2023. 5, 8 [58] Anais M¨ oller and Thibault de Boissi` ere. Supernnova: an open-source framework for bayesian, neural network-based supernova classification. Monthly Notices of the Royal As-tronomical Society , 491(3):4277–4293, 2020. 2 [59] Tom´ as E M¨ uller-Bravo, Kate Maguire, Alaa Alburai, Umut Burgaz, Georgios Dimitriadis, Llu´ ıs Galbany, Joel Johans-son, Young-Lo Kim, Chang Liu, Adam A Miller, et al. Ztf sn ia dr2 follow-up: Early excess in type ia supernova light curves. Astronomy & Astrophysics , 714:A42, 2026. 7 [60] Daniel Muthukrishna, Gautham Narayan, Kaisey S Mandel, Rahul Biswas, and Ren´ ee Hloˇ zek. Rapid: early classification of explosive transients using deep learning. Publications of the Astronomical Society of the Pacific , 131(1005):118002, 2019. 2 [61] Daniel Muthukrishna, Kaisey S Mandel, Michelle Lochner, Sara Webb, and Gautham Narayan. Real-time detection of anomalies in multivariate time series of astronomical data. 
+
+arXiv preprint arXiv:2112.08415 , 2021. 2 [62] Daniel Muthukrishna, Kaisey S Mandel, Michelle Lochner, Sara Webb, and Gautham Narayan. Real-time detection of anomalies in large-scale transient surveys. Monthly Notices of the Royal Astronomical Society , 517(1):393–419, 2022. 1, 2[63] YongKyung Oh, Seungsu Kam, Dongyoung Lim, and Sungil Kim. Modeling irregular astronomical time series with neu-ral stochastic delay differential equations. In Proceedings of the 34th ACM International Conference on Information and Knowledge Management , pages 5068–5073, 2025. 2 [64] Keon Vin Park, Jisu Kim, and Jaemin Seo. Pint: Physics-informed neural time series models with applications to long-term inference on weatherbench 2m-temperature data. In ICLR Workshops , 2025. 3 [65] Liam Parker, Francois Lanusse, Siavash Golkar, Leopoldo Sarra, Miles Cranmer, Alberto Bietti, Michael Eickenberg, Geraud Krawezik, Michael McCabe, Rudy Morel, et al. Astroclip: a cross-modal foundation model for galaxies. 
+
+Monthly Notices of the Royal Astronomical Society , 531(4): 4990–5011, 2024. 2 [66] Liam Parker, Francois Lanusse, Jeff Shen, Ollie Liu, Tom Hehir, Leopoldo Sarra, Lucas Meyer, Micah Bowles, Sebas-tian Wagner-Carena, Helen Qu, et al. Aion-1: Omnimodal foundation model for astronomical sciences. Advances in Neural Information Processing Systems , 38:95386–95428, 2026. 2 [67] Maria T Patterson, Eric C Bellm, Ben Rusholme, Frank J Masci, Mario Juric, K Simon Krughoff, V Zach Golkhou, Matthew J Graham, Shrinivas R Kulkarni, George Helou, et al. The zwicky transient facility alert distribution system. 
+
+Publications of the Astronomical Society of the Pacific , 131 (995):018001, 2019. 5, 8 [68] Daniel A Perley, Christoffer Fremling, Jesper Sollerman, Adam A Miller, Aishwarya S Dahiwale, Yashvi Sharma, Eric C Bellm, Rahul Biswas, Thomas G Brink, Rachel J Bruch, et al. The zwicky transient facility bright transient survey. ii. a public statistical sample for exploring supernova demographics. The Astrophysical Journal , 904(1):35, 2020. 5[69] Patrick Podest, Marco Pichler, Elias B¨ urger, Levente Z´ olyomi, Bernhard Voggenberger, Wilhelm Berghammer, Daniel Klotz, Sebastian B¨ ock, G¨ unter Klambauer, and Sepp Hochreiter. Tirex-2: Generalizing tirex to multivariate data and streaming. arXiv preprint arXiv:2607.01204 , 2026. 6, 17 [70] Nabeel Rehemtulla, Adam A Miller, Theophile Jegou Du Laz, Michael W Coughlin, Christoffer Fremling, Daniel A Perley, Yu-Jing Qin, Jesper Sollerman, Ashish A Mahabal, Russ R Laher, et al. The zwicky transient facility bright transient survey. iii. btsbot: automated identification and follow-up of bright transients with deep learning. The Astrophysical Journal , 972(1):7, 2024. 6, 7, 8, 17 [71] Yulia Rubanova, Ricky TQ Chen, and David K Duve-naud. Latent ordinary differential equations for irregularly-sampled time series. Advances in neural information pro-cessing systems , 32, 2019. 2, 6, 17 [72] Etienne Russeil, KL Malanchev, PD Aleo, EEO Ishida, MV Pruzhinskaya, E Gangler, AD Lavrukhina, AA Volnova, Anastasiya Voloshina, T Semenikhin, et al. Rainbow: Acolorful approach to multipassband light-curve estimation. 
+
+Astronomy & Astrophysics , 683:A251, 2024. 7, 8, 17 [73] Aidan Sedgewick, Christa Gall, Luca Izzo, Adriano Agnello, Charlotte R Angus, Jens Hjorth, and Arthur Kadela. Aas2rto: Automated alert streams to real-time observations: Preparing for rapid follow-up of transient objects in the era of lsst. As-tronomy & Astrophysics , 698:A153, 2025. 7 [74] Ved G Shah, Nabeel Rehemtulla, Adam A Miller, Sushant Sharma Chaudhary, Michael W Coughlin, An-toine Le Calloch, Matthew J Graham, Joahan Castaneda Jaimes, Theophile Jegou du Laz, Ashish A Mahabal, et al. Leveraging multimodality for real-time classification of tran-sients and variables found by the zwicky transient facility. 
+
+arXiv preprint arXiv:2607.00228 , 2026. 2, 6, 7, 8, 17 [75] Deming Sheng and Ricardo Henao. Learning survival distri-butions with individually calibrated asymmetric laplace dis-tribution. In The Fourteenth International Conference on Learning Representations , 2026. 8, 17 [76] Michael J Smith, Ryan J Roberts, Eirini Angeloudi, and Marc Huertas-Company. Astropt: Scaling large observation models for astronomy. arXiv preprint arXiv:2405.14930 ,2024. 2 [77] Niharika Sravan, Dan Milisavljevic, Jack M Reynolds, Geof-frey Lentner, and Mark Linvill. Real-time, value-driven data augmentation in the era of lsst. The Astrophysical Journal ,893(2):127, 2020. 1 [78] Matthew Tancik, Pratul Srinivasan, Ben Mildenhall, Sara Fridovich-Keil, Nithin Raghavan, Utkarsh Singhal, Ravi Ra-mamoorthi, Jonathan Barron, and Ren Ng. Fourier features let networks learn high frequency functions in low dimen-sional domains. Advances in neural information processing systems , 33:7537–7547, 2020. 3 [79] Leander Thiele. Machine learning techniques for astro-physics and cosmology: Simulation-based inference. arXiv preprint arXiv:2605.10719 , 2026. 2 [80] A Vafaei Sadr, Etienne E Vos, Bruce A Bassett, Zafiirah Ho-senie, Nadeem Oozeer, and Michelle Lochner. Deepsource: point source detection using deep learning. Monthly Notices of the Royal Astronomical Society , 484(2):2793–2806, 2019. 2[81] Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszko-reit, Llion Jones, Aidan N Gomez, Łukasz Kaiser, and Illia Polosukhin. Attention is all you need. Advances in neural information processing systems , 30, 2017. 3 [82] V Ashley Villar, Griffin Hosseinzadeh, Edo Berger, Michelle Ntampaka, David O Jones, Peter Challis, Ryan Chornock, Maria R Drout, Ryan J Foley, Robert P Kirshner, et al. Su-perraenn: a semisupervised supernova photometric classifi-cation pipeline trained on pan-starrs1 medium-deep survey supernovae. The Astrophysical Journal , 905(2):94, 2020. 2 [83] Mike Walmsley, Anna MM Scaife, Chris Lintott, Michelle Lochner, Verlon Etsebeth, Tobias G´ eron, Hugh Dickinson, Lucy Fortson, Sandor Kruk, Karen L Masters, et al. Practi-cal galaxy morphology tools from deep supervised represen-tation learning. Monthly Notices of the Royal Astronomical Society , 513(2):1581–1599, 2022. 2 [84] Hanchen Wang, Tianfan Fu, Yuanqi Du, Wenhao Gao, Kexin Huang, Ziming Liu, Payal Chandak, Shengchao Liu, Peter Van Katwyk, Andreea Deac, et al. Scientific discovery in the age of artificial intelligence. Nature , 620(7972):47–60, 2023. 2 [85] Zhijian Wei, Runze Ma, Zichen Wang, Zhongmin Li, Shuo-tong Song, and Shuangjia Zheng. Vcworld: A biological world model for virtual cell simulation. In ICLR , 2026. 3 [86] Jiezhong Wu, Jack O’Brien, Jennifer Li, MS Krafczyk, Ved G Shah, Amanda R Wasserman, Daniel W Apley, Gau-tham Narayan, and Noelle I Samia. Seldon: Supernova ex-plosions learned by deep ode networks. In Proceedings of the AAAI Conference on Artificial Intelligence , pages 26922– 26930, 2026. 2, 6, 17 [87] Ruofan Wu, Jiawei Qiao, Mingzhe Wu, Wen Yu, Ming Zheng, Tengfei Liu, Tianyi Zhang, and Weiqiang Wang. Neural frailty machine: Beyond proportional hazard assump-tion in neural survival regressions. Advances in Neural In-formation Processing Systems , 36:5569–5597, 2023. 8, 17 [88] Anyi Xu, Bangcai Lin, Bing Xue, Bingxuan Wang, Bingzheng Xu, Bochao Wu, Bowei Zhang, Chaofan Lin, Chen Dong, Chenchen Ling, et al. Deepseek-v4: Towards highly efficient million-token context intelligence. arXiv preprint arXiv:2606.19348 , 2026. 6 [89] Vijaya Krishna Yalavarthi, Randolf Scholz, Stefan Born, and Lars Schmidt-Thieme. Probabilistic forecasting of ir-regular time series via conditional flows. arXiv preprint arXiv:2402.06293 , 2024. 6, 8, 17 [90] Vijaya Krishna Yalavarthi, Randolf Scholz, Christian Kl¨ otergens, Kiran Madhusudhanan, Stefan Born, and Lars Schmidt-Thieme. Reliable probabilistic forecasting of ir-regular time series through marginalization-consistent flows, 2026. 6, 7, 8, 17 [91] Hiroki Yanagisawa and Shunta Akiyama. A strictly proper scoring rule and a calibration metric for interval-censored data analysis. In Forty-third International Conference on Machine Learning . 8, 17 [92] Yijun Yang, Zhao-Yang Wang, Qiuping Liu, Shuwen Sun, Kang Wang, Rama Chellappa, Zongwei Zhou, Alan Yuille, Lei Zhu, Yu-Dong Zhang, et al. Medical world model. In 
+
+ICCV , 2025. 3 [93] Zinuo You, Jin Zheng, and John Cartlidge. Latent laplace diffusion for irregular multivariate time series. arXiv preprint arXiv:2605.19805 , 2026. 8, 17 [94] Yang Yue, Yulin Wang, Chenxin Tao, Pan Liu, Shiji Song, and Gao Huang. Chexworld: Exploring image world model-ing for radiograph representation learning. In CVPR , 2025. 3[95] Sharaf Zaman, Michael J Smith, Pranav Khetarpal, Rishabh Chakrabarty, Michele Ginolfi, Marc Huertas-Company, Maja Jabło´ nska, Sandor Kruk, Matthieu Le Lain, Sergio Jos´ e Rodr´ ıguez M´ endez, et al. Astrollava: towards the uni-fication of astronomical data and natural language. arXiv preprint arXiv:2504.08583 , 2025. 2 [96] Erez Arie Zimmerman, I Irani, Ping Chen, Avishay Gal-Yam, Steve Schulze, DA Perley, Jesper Sollerman, AV Fil-ippenko, Tomer Shenar, O Yaron, et al. The complex cir-cumstellar environment of supernova 2023ixf. Nature , 627 (8005):759–762, 2024. 1 [97] Xiaoxiong Zuo, Yihan Tao, Yang Huang, Zhixuan Kang, Huaxi Chen, Chenzhou Cui, Jiashu Pan, Xiao Kong, Yuan-Sen Ting, Xiaoyu Tang, et al. Falco: Foundation model of astronomical light curves for time domain astronomy. imple-mentation and applications on kepler data. The Astronomical Journal , 171(1):10, 2026. 2 ASTRO WM: Recursive World Modeling for Astronomical Transient Forecasting 
+
+# Supplementary Material 
+
+## A. Guarantees for the Self-consistency 
+
+This section states what the two self-consistency regular-ization of §3.4 guarantee. Proposition 1 shows that a zero consistency gap in multi-hop invariance (Eqn. 9) makes the dynamics qϕ an exact one-parameter semigroup, i.e., the so-lution operator of an autonomous ODE on the latent state. Proposition 2 shows how a small gap bounds the forecast error at long horizons in terms of the error at short ones. Corollary 3 shows that, once the dynamics are a semigroup, an exact next-hop match (Eqn. 8) carries over to every later alert of the same sequence. 
+
+Settings. Throughout, Φ∆ := qϕ(·, ∆) denotes the learned transition at horizon ∆, so that Φ∆s is the state reached from s by one hop of ∆ days, and ΦbΦas the state reached by a hop of a days followed by a hop of b days. 
+
+∆max = 30 d is the largest training horizon. S ⊂ Rd
+
+is a set of states that is closed under the transitions, i.e., 
+
+s ∈ S implies Φ∆s ∈ S for every ∆ ≤ ∆max (for instance, all observation-updated states together with all their roll-outs). Closedness matters because a multi-hop route passes through intermediate states, and the hypotheses must apply at those states as well. For a split ratio ρ ∈ (0 , 1) we define the worst-case consistency gap between the one-hop and the two-hop route, 
+
+ερ(∆) := sup 
+
+> s∈S
+
+⃦⃦ Φ∆s − Φ(1 −ρ)∆ Φρ∆s⃦⃦ 2, (10) which is the square root of Eqn. 9 (the residual of the multi-hop loss) for a fixed ρ, maximised over states. In words, 
+
+ερ(∆) = 0 means that, for every state, hopping ∆ at once and hopping ρ∆ then (1 − ρ)∆ give exactly the same state. Figure 3 (right) reports the same gap at ρ = 12 averaged over test states; ε1/2 is its worst case. 
+
+Proposition 1 (exactness) . Assume Φ0 = id , that (s, ∆) ↦ →
+
+Φ∆(s) is continuous, and that ερ(∆) = 0 for all ∆ ∈
+
+(0 , ∆max ] and all ρ ∈ [0 .2, 0.8] . Then Φa+b = Φ b ◦ Φa
+
+on S for all a, b ≥ 0 with a + b ≤ ∆max . If moreover Φ
+
+is C1 and v(s) := ∂∆Φ∆(s)⃓⃓ ∆=0 is locally Lipschitz, then 
+
+Φ∆(s) is the solution at time ∆ of ˙s = v(s) started at s.Proof. The hypothesis only says that two-hop routes with a split ratio in [0 .2, 0.8] agree with the one-hop route. We have to show that every split, including very unbalanced ones such as 1 d followed by 29 d, agrees as well. The proof builds this up in three steps: equal hops, rational splits, all splits; a fourth step derives the ODE. 
+
+Step 1: n equal hops equal one long hop. Fix a hop length h > 0 and an integer n ≥ 1 with nh ≤ ∆max . We claim that 
+
+Φnh s = Φ h ◦ Φh ◦ · · · ◦ Φh
+
+⏞ ⏟⏟ ⏞ 
+
+> ntimes
+
+s =: Φ ◦nh s for all s ∈ S. 
+
+(11) For n = 1 there is nothing to show. For n = 2 , apply the hy-pothesis with ∆ = 2 h and ρ = 12 : the one-hop route Φ2hs
+
+equals the two-hop route ΦhΦhs. For n = 3 , apply the hy-pothesis with ∆ = 3 h and ρ = 13 (which lies in [0 .2, 0.8] ): 
+
+Φ3hs = Φ 2h(Φ hs). The intermediate state Φhs lies in S
+
+by closedness, so the case n = 2 applies to it and gives 
+
+Φ2h(Φ hs) = Φ hΦhΦhs. The general case is the same argu-ment by strong induction: for n ≥ 2 let m = ⌊n/ 2⌋, so that 
+
+m ≥ 1, n−m ≥ 1, and m/n ∈ [ 13 , 12 ] ⊂ [0 .2, 0.8] (for even 
+
+n the ratio is exactly 12 ; for odd n ≥ 3 it is n−12n ∈ [ 13 , 12 )). The hypothesis with ∆ = nh and ρ = m/n gives 
+
+Φnh s = Φ (n−m)h(︁ Φmh s)︁ . (12) Both m and n − m are smaller than n, so by the induction hypothesis Φmh = Φ ◦mh on S and Φ(n−m)h = Φ ◦(n−m) 
+
+> h
+
+on 
+
+S; the second identity is applied at the state Φmh s, which lies in S by closedness. Substituting both into Eqn. 12 con-catenates m and then n − m hops of length h, which is Eqn. 11. 
+
+Step 2: rational splits. Let ∆ ≤ ∆max and let the split point be a rational fraction of the horizon: a = pq ∆ and 
+
+b = ∆ − a = q−pq ∆ for integers 0 < p < q . Put h =∆/q , so that a = ph , b = ( q − p)h and ∆ = qh , and all three multiples are at most ∆max . Step 1 applied three times gives, for every s ∈ S,
+
+Φb(︁ Φas)︁ = Φ ◦(q−p)
+
+> h
+
+(︁ Φ◦ph s)︁ = Φ ◦qh s = Φ ∆s. (13) Note that nothing restricts p/q here: the ratio may be 130 or  
+
+> 29 30
+
+. The restricted range [0 .2, 0.8] was needed only in Step 1, and there only through the balanced ratios m/n .
+
+Step 3: all splits. Fix s ∈ S and ∆ ≤ ∆max , and con-sider the two-hop route as a function of the second hop, 
+
+F (b) := Φ b(︁ Φ∆−bs)︁ , b ∈ [0 , ∆] . (14) Because qϕ is a neural network with continuous activations and a continuous encoding of ∆, Φ∆(s) is jointly contin-uous in (s, ∆) , hence F is continuous in b. By Step 2, 
+
+F (b) = Φ ∆s whenever b/ ∆ is rational, and the rationals are dense in [0 , 1] . A continuous function that equals a constant on a dense set equals that constant everywhere, so F (b) = Φ ∆s for every b ∈ [0 , ∆] ; the endpoints b = 0 and 
+
+b = ∆ also follow from Φ0 = id . Writing a = ∆ − b, this is Φa+b = Φ b ◦ Φa on S for all a, b ≥ 0 with a + b ≤ ∆max ,which proves the first claim. 
+
+Step 4: from the semigroup law to an ODE. Let v(s) = 
+
+∂∆Φ∆(s)|∆=0 be the velocity of the state at the start of a rollout. For a residual parameterisation qϕ(s, ∆) = s +
+
+g(∆) f (s, ∆) with a time gate satisfying g(0) = 0 , as in our implementation of Eqn. 7, this velocity is g′(0) f (s, 0) . Fix 
+
+s ∈ S and consider the curve y(∆) := Φ ∆s. For ∆ + h ≤
+
+∆max the semigroup law gives y(∆ + h) = Φ h(︁ y(∆) )︁ ;differentiating with respect to h at h = 0 , the left-hand side gives ˙y(∆) and the right-hand side gives v(︁ y(∆) )︁ by the definition of v at the point y(∆) . Hence ˙y = v(y) with 
+
+y(0) = Φ 0s = s: the rollout curve solves the ODE. If v
+
+is locally Lipschitz, the Picard–Lindel¨ of theorem states that this initial-value problem has exactly one solution, so the rollout curve is that solution. In other words, qϕ returns in a single hop what a numerical integrator of ˙s = v(s) would return after many small steps. 
+
+Remark 1. Only the balanced ratios m/n ∈ [ 13 , 12 ] en-ter the proof, so the sampled range U (0 .2, 0.8) in Eqn. 9 is more than sufficient for the guarantee. Empirically, the model trained with this range attains a lower consistency gap at every split ratio from 0.05 to 0.95 (Figure 4, left). 
+
+Proposition 2 (error propagation) . Let Φ⋆ be the ideal transition, which satisfies the semigroup law, let S also be closed under Φ⋆ 
+
+> ∆/2k
+
+for k = 1, . . . , K , let e(h) := sup s∈S ∥Φhs − Φ⋆hs∥2 be the worst-case error of a hop of length h, let ε := ε1/2 be the worst-case consistency gap at the midpoint split, and let every half hop Φ∆/2k ,
+
+k = 1 , . . . , K , be L-Lipschitz on S, i.e., ∥Φhx − Φhy∥ ≤ 
+
+L∥x − y∥ for all x, y ∈ S and h = ∆ /2k (the first inequal-ity below needs only k = 1 ). Then 
+
+e(∆) ≤ ε(∆) + (1 + L) e(∆ /2) ,e(∆) ≤
+
+> K−1
+
+∑︂ 
+
+> k=0
+
+(1 + L)k ε(︁ ∆/2k)︁ + (1 + L)K e(︁ ∆/2K)︁ .
+
+(15) 
+
+Proof. Write Q := Φ∆/2 for the learned half hop and 
+
+Q⋆ := Φ ⋆ 
+
+> ∆/2
+
+for the ideal half hop. Because the ideal tran-sition satisfies the semigroup law, the ideal long hop is two ideal half hops, Φ⋆ 
+
+> ∆
+
+= Q⋆Q⋆. Fix s ∈ S. We compare the learned long hop Φ∆s with the ideal long hop Q⋆Q⋆s by passing through two intermediate routes, first two learned half hops, then an ideal half hop followed by a learned one: 
+
+Φ∆s − Q⋆Q⋆s =(︁ Φ∆s − QQ s)︁ 
+
++(︁ QQ s − QQ ⋆s)︁ 
+
++(︁ QQ ⋆s − Q⋆Q⋆s)︁ .
+
+We bound the three differences separately. The first com-pares one learned hop with two learned half hops: this is ex-actly the consistency gap that Eqn. 9 penalises, so its norm is at most ε(∆) . The second applies the same learned half hop Q to two different inputs, Qs and Q⋆s, which differ by the error of one learned half hop, at most e(∆ /2) ; the Lips-chitz property says that Q can amplify this input difference by at most the factor L, so the norm of the second differ-ence is at most L e (∆ /2) . The third applies the learned and the ideal half hop to the same input Q⋆s, which lies in S by closedness, so its norm is at most e(∆ /2) . By the triangle inequality, 
+
+∥Φ∆s − Φ⋆
+
+> ∆
+
+s∥ ≤ ε(∆) + L e (∆ /2) + e(∆ /2) , (16) and taking the supremum over s ∈ S gives the first inequal-ity in Eqn. 15. For the second inequality, apply the first one to the hori-zon ∆/2 in place of ∆, which gives e(∆ /2) ≤ ε(∆ /2) + (1 + L) e(∆ /4) , and substitute: 
+
+e(∆) ≤ ε(∆) + (1 + L) ε(∆ /2) + (1 + L)2 e(∆ /4) .
+
+Repeating the substitution for e(∆ /4) , e(∆ /8) , . . . a total of K times yields the sum in Eqn. 15. 
+
+Reading the bound. The right-hand side separates two kinds of quantities. e(∆ /2K ) is the error of a short hop; for 
+
+∆ = 30 d and K = 3 this is the error at 3.75 d, a horizon supervised by the flux supervision and Lnhp (Eqn. 8). The 
+
+ε(∆ /2k) are the consistency gaps at 30 , 15 and 7.5 d, which are what Lmhi drives down; Figure 3 reports their average over held-out states. The bound therefore decomposes the long-horizon error into the consistency gaps along the halv-ing chain and the error of a short, densely supervised hop, and it tightens as either decreases. 
+
+Structure versus content. Propositions 1 and 2 concern the structure of the dynamics: multi-hop invariance restricts 
+
+qϕ to the family of self-consistent dynamics, and this fam-ily is large: every one-parameter semigroup has zero con-sistency gap. Which member of the family is learned is de-cided by the supervised losses: Lnhp (Eqn. 8) in latent space and the flux supervision in observation space. The next re-sult shows how the two combine: under the semigroup law, a match at the gaps between consecutive alerts carries over to every later alert. 
+
+Corollary 3 (next-hop fidelity transfers along the alert se-quence) . Let si, . . . , sj be the observation-updated states at alert times ti < · · · < t j , with gaps ∆k = tk+1 − tk,total horizon D = tj − ti ≤ ∆max and n = j − i
+
+hops. If multi-hop invariance is exact (the hypothesis of Proposition 1) and next-hop prediction is exact along the sequence, Φ∆k sk = sk+1 for k = i, . . . , j − 1, then the 0.0 0.2 0.5 0.8 1.0 Split ratio 02468Consistency gap                    
+
+> 2.78 4.63 2.50 4.29 8.29 5.57
+> full loss w/o L mhi
+> 123.75 7.5 15 30 Elapsed time 0123456Consistency gap in output space
+> 0.61 1.68 3.72 0.81 3.33 5.26
+> 234568Hops 010 20 30 40 50
+> n-hop consistency gap
+> 4.63 7.39 13.9 8.29 18.3 49.2 Figure 4. Effect of multi-hop invariance on the learned dynamics. [Left] Consistency gap against the split ratio ρat an elapsed time of 30 days; the shaded band is the range sampled in training. [Center] Consistency gap in output space. Between the fluxes predicted by the direct forecast and the two-hop forecast (nMgy), against the elapsed time. [Right] n-hop consistency gap. Between one direct hop and n
+> equal hops over 30 days, against the number of hops.
+
+direct hop reaches the observation-updated state n alerts later: ΦD si = sj .Proof. Applying the semigroup law of Proposition 1 repeat-edly, the direct hop equals the chain of hops along the ac-tual gaps, ΦD = Φ ∆j−1 ◦ · · · ◦ Φ∆i on S. Evaluating the chain at si and using next-hop exactness one hop at a time, 
+
+Φ∆i si = si+1 , then Φ∆i+1 si+1 = si+2 , and so on, gives 
+
+ΦD si = sj .The corollary is the mechanism behind the sentence in §3.4 of the main paper: Lnhp only ever supervises the hop to the next alert, yet together with Lmhi it pins the direct forecast at every later alert, a horizon that receives no direct supervision in latent space. The flux supervision then ties those states to the measured fluxes. 
+
+Summary. Multi-hop invariance fixes the structure of the latent dynamics (Proposition 1) and controls how forecast errors grow with the horizon (Proposition 2); next-hop pre-diction fixes their content at the gaps between consecu-tive alerts, which the semigroup law extends to later alerts (Corollary 3); and the flux supervision ties the resulting states to measurements. Each of the three contributes a dif-ferent part, and each statement above says precisely what the other two add. 
+
+## B. Analyses of the Multi-hop Regularization 
+
+We further analyze how multi-hop invariance ( Lmhi ) shapes the learned dynamics. Figure 3 of the main paper compares a direct forecast with two equal hops in latent space. Go-ing beyond this setting, we ask whether the consistency still holds when the interval is split unequally, whether it carries over from latent space to output space, and whether it ex-tends to more than two hops. Figure 4 answers each ques-tion on the test set, comparing the full objective with the variant trained without Lmhi under the same recipe. 
+
+Split ratio ρ. Multi-hop invariance (Eqn. 9) compares a direct forecast over an elapsed time ∆ with two successive forecasts over ρ·∆ and (1 −ρ)·∆. The split ratio ρ ∈ (0 , 1) 
+
+sets where the interval is divided, e.g. , ρ = 0 .2 divides 30 days into 6 and 24 days, and is drawn from U(0 .2, 0.8) in training. As shown in the left panel of Figure 4, the full model (red) has a lower gap than the variant without Lmhi 
+
+(blue) at every ρ, roughly 1.5× to 2.2× lower. The advan-tage holds both inside the sampled range (shaded band) and outside it: 2.50 versus 5.57 at ρ = 0 .95 . The gap of both models peaks near ρ = 12 and shrinks toward the two ends. 
+
+Multi-hop consistency in output space. Beyond the latent space, we ask whether this consistency survives decoding into the observable output. We decode the one-hop state and the two-hop state ( ρ = 12 ) with the same readout at the same later observation time, and measure the absolute difference between the two predicted fluxes (in nMgy). Here, a smaller value means the two forecasts agree better. As shown in the middle panel of Figure 4, our full model (red) keeps this difference small across all elapsed times, whereas the vari-ant without Lmhi (blue) drifts apart from it as the elapsed time grows. At 30 days, the difference is 3.72 nMgy for the full model versus 5.26 nMgy without Lmhi , and the gap between the two widens steadily with elapsed time. This indicates that the consistency enforced by Lmhi in the latent dynamics is not lost at the readout stage. The decoded flux is also stable over multiple prediction hops, so predicting directly or through an intermediate step yields close to the same light curve. 
+
+Multi-hop consistency in latent space. We lastly test 0 10 20 30 Horizon 3.0 3.5 4.0 4.5 5.0 10 100 NLL   
+
+> Neural Flows DreamerV3 NightLANP TiRex-2
+> 20 30 4.0 4.2 4.4
+> AstroWM ODE-RNN SELDON MOSES ATAT ORACLE-2O BTSbot I-JEPA
+
+Figure 5. The NLL scores of future-flux prediction over various forecast horizons. 
+
+whether the consistency extends beyond two hops. We di-vide the 30-day interval into n equal hops, following the setting of Eqn. 11, roll the latent state forward through all n
+
+hops, and measure its gap to the state reached by a single di-rect 30-day hop; a smaller gap means the rollout agrees bet-ter with the direct prediction. As shown in the right panel of Figure 4, the gap of the full model (red) grows only slowly with the number of hops, from 4.63 at n=2 to 13.9 at n=8 .Without Lmhi (blue), the gap is larger at every n and grows much faster, from 8.29 to 49.2, about 3.5× that of the full model at n=8 . This suggests that without Lmhi , the in-consistency accumulates along the chain of hops, and Lmhi 
+
+suppresses this accumulation to some extent. Although the loss only constrains two-hop composition, multi-hop invari-ance remains effective well beyond two hops, so an n-step rollout stays close to the direct prediction. 
+
+## C. Additional Results 
+
+We further verify the forecast quality at various horizons, and the downstream results of all pretrained models. 
+
+NLL vs. forecast horizon. Table 2 reports average NLL over all forecast horizons. We evaluate every model at each forecast horizon, i.e. , the gap between the last available ob-servation and the queried time, from 0 to 30 days in two-day bins. The results on all competing models are shown in Figure 5. A STRO WM (red line) attains the lowest NLL at every horizon, which indicates that its advantage holds from short-term to month-long forecasts. 
+
+Downstream tasks. Beyond the baselines shown in the main paper, we attach the same task head to every pretrained model of Table 2 and train it under the same linear probing protocol on each downstream task. The results are listed in Tables 7–9. All settings and metrics follow the setups described in the main paper. 
+
+Table 7. Time-to-peak prediction. 
+
+Model Venue Phm. Vis. CRPS ↓ MAE ↓
+
+(a) Task-specific retraining 
+
+SALT3 [46] ApJ 21 ✓ 1.282 1.734 Rainbow [72] A&A 24 ✓ 1.771 2.353 Superphot+ [19] ApJ 24 ✓ 3.315 3.768 
+
+(b) Linear probing 
+
+ODE-RNN [71] NeurIPS 19 ✓ 1.046 1.363 Neural Flows [8] NeurIPS 21 ✓ 1.174 1.550 ATAT [13] A&A 24 ✓ 0.986 1.281 SELDON [86] AAAI 26 ✓ 1.203 1.619 MOSES [90] ICLR 26 ✓ 1.371 1.715 TiRex-2 [69] NeurIPS 26 ✓ 1.680 2.218 NightLANP [15] arXiv 26 ✓ 1.441 1.978 I-JEPA [2] CVPR 23 ✓ ✓ 1.853 2.338 BTSbot [70] ApJ 24 ✓ ✓ 1.529 1.941 DreamerV3 [34] Nature 25 ✓ ✓ 1.371 1.714 ORACLE-2O [74] arXiv 26 ✓ ✓ 1.536 1.938 ASTRO WM (photometry-only) ✓ 0.929 1.262 
+
+ASTRO WM (multimodal) ✓ ✓ 0.908 1.239 
+
+Table 8. Detectability window estimation. 
+
+Model Venue Phm. Vis. NLL ↓ IBS ↓
+
+(a) Task-specific retraining 
+
+NFM-PF [87] NeurIPS 23 ✓ 0.360 0.059 CoxSig [9] ICML 24 ✓ 0.563 0.115 ConSurv [49] NeurIPS 24 ✓ 0.313 0.036 ICALD [75] ICLR 26 ✓ 0.277 0.036 cenreg [91] ICML 26 ✓ 0.376 0.033 
+
+(b) Linear probing 
+
+ODE-RNN [71] NeurIPS 19 ✓ 0.238 0.020 Neural Flows [8] NeurIPS 21 ✓ 0.265 0.031 ATAT [13] A&A 24 ✓ 0.312 0.034 SELDON [86] AAAI 26 ✓ 0.278 0.029 MOSES [90] ICLR 26 ✓ 0.329 0.040 TiRex-2 [69] NeurIPS 26 ✓ 0.454 0.071 NightLANP [15] arXiv 26 ✓ 0.368 0.058 I-JEPA [2] CVPR 23 ✓ ✓ 0.492 0.080 BTSbot [70] ApJ 24 ✓ ✓ 0.844 0.044 DreamerV3 [34] Nature 25 ✓ ✓ 0.862 0.072 ORACLE-2O [74] arXiv 26 ✓ ✓ 0.324 0.038 ASTRO WM (photometry-only) ✓ 0.242 0.023 
+
+ASTRO WM (multimodal) ✓ ✓ 0.237 0.020 
+
+Table 9. Color evolution forecasting. 
+
+Model Venue Phm. Vis. CRPS ↓ MAE ↓
+
+(a) Task-specific retraining 
+
+Rainbow [72] A&A 24 ✓ 0.327 0.428 ProFITi [89] AAAI 25 ✓ 0.150 0.195 LLapDiff [93] ICML 26 ✓ 0.317 0.348 
+
+(b) Linear probing 
+
+ODE-RNN [71] NeurIPS 19 ✓ 0.121 0.169 Neural Flows [8] NeurIPS 21 ✓ 0.124 0.175 ATAT [13] A&A 24 ✓ 0.122 0.169 SELDON [86] AAAI 26 ✓ 0.124 0.175 MOSES [90] ICLR 26 ✓ 0.180 0.237 TiRex-2 [69] NeurIPS 26 ✓ 0.175 0.233 NightLANP [15] arXiv 26 ✓ 0.161 0.228 I-JEPA [2] CVPR 23 ✓ ✓ 0.164 0.228 BTSbot [70] ApJ 24 ✓ ✓ 0.203 0.228 DreamerV3 [34] Nature 25 ✓ ✓ 0.205 0.287 ORACLE-2O [74] arXiv 26 ✓ ✓ 0.271 0.288 ASTRO WM (photometry-only) ✓ 0.109 0.151 
+
+ASTRO WM (multimodal) ✓ ✓ 0.108 0.150

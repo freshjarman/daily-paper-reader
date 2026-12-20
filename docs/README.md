@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-14</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-20</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 3 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 5 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
     <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>3</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>5</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-14 08:29:48 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-20 22:26:08 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,9 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日筛选 3 篇时间序列前沿速读，全部聚焦不规则采样与连续时间建模。最值得看的是 ManiDF 的流形畸变场思路与 cNODE 将连续时间 ODE 融入 Transformer 做脓毒症早期预警。普通读者可先读 cNODE 了解临床应用，再回看两篇方法论文对比建模差异。</p>
+<p>今日速读 5 篇论文，精读 0 篇，重点集中在不规则多元时间序列分析。</p>
+<p>最值得关注两篇 7.0 分工作：异质模式表示与交互，以及用 Legendre Flow Matching 做紧凑生成建模；另有 6.0 分的天文暂现源递归世界建模可作拓展。</p>
+<p>普通读者可优先对比这两篇不规则时间序列方法的问题设定与建模思路，再决定是否精读。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -91,12 +93,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">3 篇</strong>
+    <strong class="dpr-home-dashboard-count">5 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="ManiDF: A Manifold Distortion Field for Irregular Multivariate Time Series Forecasting">ManiDF: A Manifold Distortion Field for Irregular Multivariate Time Series Forecasting</span></li><li><span class="dpr-home-dashboard-paper-title" title="Generative Clustering of Irregularly Sampled Time Series with Latent ODEs">Generative Clustering of Irregularly Sampled Time Series with Latent ODEs</span></li><li><span class="dpr-home-dashboard-paper-title" title="cNODE: A Continuous-Time Neural ODE Transformer for Early Sepsis Prediction">cNODE: A Continuous-Time Neural ODE Transformer for Early Sepsis Prediction</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Heterogeneous Pattern Representation and Interaction for General Irregular Multivariate Time Series Analysis">Heterogeneous Pattern Representation and Interaction for General Irregular Multivariate Time Series Analysis</span></li><li><span class="dpr-home-dashboard-paper-title" title="Legendre Flow Matching: Compact Generative Modeling of Irregular Time Series">Legendre Flow Matching: Compact Generative Modeling of Irregular Time Series</span></li><li><span class="dpr-home-dashboard-paper-title" title="AstroWM: Recursive World Modeling for Astronomical Transient Forecasting">AstroWM: Recursive World Modeling for Astronomical Transient Forecasting</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">tpp-es <strong>3</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">tpp-es <strong>5</strong></span></div>
 </section>
 </div>
 

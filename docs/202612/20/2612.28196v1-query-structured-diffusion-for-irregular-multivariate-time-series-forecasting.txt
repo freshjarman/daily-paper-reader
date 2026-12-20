@@ -1,0 +1,974 @@
+Title: Query-Structured Diffusion for Irregular Multivariate Time Series Forecasting
+
+URL Source: https://arxiv.org/pdf/2612.28196v1
+
+Published Time: Fri, 18 Dec 2026 02:33:51 GMT
+
+Number of Pages: 12
+
+Markdown Content:
+# Query-Structured Diffusion for Irregular Multivariate Time Series Forecasting 
+
+# Haokai Wang 
+
+haokaiwang@mail.ustc.edu.cn University of Science and Technology of China Hefei, Anhui, China 
+
+# Chang Fang 
+
+changfang@mail.ustc.edu.cn University of Science and Technology of China Hefei, Anhui, China 
+
+# Wangqiu Zhou 
+
+rafazwq@hfut.edu.cn Hefei University of Technology Hefei, Anhui, China 
+
+# Jun Jia 
+
+jiajun0302@sjtu.edu.cn Shanghai Jiao Tong University Shanghai, China 
+
+# Qi Song ∗
+
+qisong09@ustc.edu.cn University of Science and Technology of China Hefei, Anhui, China 
+
+# Xiangyang Li 
+
+xiangyangli@ustc.edu.cn University of Science and Technology of China Hefei, Anhui, China 
+
+## Abstract 
+
+Probabilistic forecasting of irregular multivariate time series (IMTS) is crucial in healthcare and climate science, while most existing methods are designed for deterministic prediction and remain lim-ited in modeling predictive uncertainty. Diffusion models provide a natural generative framework, but existing regular-grid or latent-space formulations may distort irregular temporal structure, in-troduce redundant grid locations, or make forecasts dependent on latent reconstruction quality. Direct query-value diffusion instead preserves physical time intervals and keeps generated samples aligned with future queries. However, this formulation presents two challenges: incorporating irregular time gaps and variable structure into the forward noising process and reducing predic-tion discrepancies during joint reverse generation. To address these challenges, we propose Query-Structured Diffusion (QSDiff), a prob-abilistic diffusion framework operating directly in the raw irregular future query-value space. Specifically, Scale-Aware Continuous Noise correlates perturbations based on physical time gaps and variable structure, with the correlation scale adapted across dif-fusion stages. Query-Subset Consistency Regularization uses the denoised prediction from the full query set as a reference to align predictions from randomly sampled query subsets at shared queries, promoting consistent predictions during joint reverse generation. Extensive experiments on multiple real-world datasets demonstrate that QSDiff achieves overall state-of-the-art performance in both deterministic and probabilistic forecasting. Our code is available at https://github.com/khwhk/QSDiff. 
+
+## CCS Concepts 
+
+• Mathematics of computing → Time series analysis .
+
+> ∗Corresponding author
+> This work is licensed under a Creative Commons Attribution 4.0 International License.
+> KDD 2027, San Jose, CA, USA.
+> © 2027 Copyright held by the owner/author(s). ACM ISBN 979-8-4007-3134-1/2027/08 https://doi.org/10.1145/3862868.3871208
+
+## Keywords 
+
+Irregular Multivariate Time Series, Probabilistic Forecasting, Diffu-sion Models 
+
+ACM Reference Format: 
+
+Haokai Wang, Chang Fang, Wangqiu Zhou, Jun Jia, Qi Song, and Xiangyang Li. 2027. Query-Structured Diffusion for Irregular Multivariate Time Se-ries Forecasting. In Proceedings of the 33rd ACM SIGKDD Conference on Knowledge Discovery and Data Mining V.1 (KDD 2027), August 1–5, 2027, San Jose, CA, USA. ACM, New York, NY, USA, 12 pages. https://doi.org/10.1145/ 3862868.3871208 
+
+## 1 Introduction 
+
+Irregular multivariate time series (IMTS) are widely observed in healthcare monitoring, climate observation, environmental sensing, human activity analysis, and industrial systems [33, 38, 39]. Unlike regularly sampled time series, IMTS are collected at non-uniform timestamps, with asynchronous measurements and missing values across variables. Therefore, IMTS forecasting requires modeling complex temporal dependencies and cross-variable relationships, while also characterizing physical time intervals and irregular sam-pling patterns [5, 48]. Accurate forecasting is important for clinical early warning, climate risk analysis, and proactive decision-making. Most existing IMTS forecasting methods are primarily designed for deterministic prediction. Recent studies have improved the representation of irregular observations through adaptive patch-ing, graph modeling, or attention mechanisms, and have achieved strong point forecasting performance [18, 19, 21, 47]. However, these methods usually output a single future trajectory or condi-tional mean, making it difficult to characterize multiple plausible futures in high-uncertainty scenarios. For example, the same sparse ICU history may be followed by either gradual stabilization or rapid deterioration, whereas a single mean prediction cannot represent both outcomes or quantify deterioration risk. Therefore, how to perform probabilistic forecasting directly on raw irregular time series remains an important problem [42, 43]. Diffusion models [8] provide a natural generative framework for probabilistic forecasting, as they can learn complex conditional distributions through reverse denoising and generate multiple pos-sible future samples [27, 32]. However, most existing time-series diffusion methods are designed for regularly sampled time series arXiv:2612.28196v1 [cs.LG] 17 Dec 2026 KDD 2027, August 1–5, 2027, San Jose, CA, USA. Haokai Wang et al. 
+
+Figure 1: Comparison of diffusion target spaces for IMTS forecasting. (a) Grid-based diffusion adds pseudo-grid loca-tions to clean targets and generates samples on the grid. (b) Latent-space diffusion encodes targets, performs diffusion in latent space, and reconstructs samples with a decoder. (c) Query-structured diffusion directly models clean targets and forecast samples at the original irregular queries, preserving their time-variable structure. 
+
+[15, 31, 44]. Applying these methods to IMTS generally requires mapping irregular observations and prediction targets onto fixed time grids or pseudo-grids, with mask-based formulations further converting forecasting into conditional imputation [16, 36]. This defines the diffusion process on a predefined regular time-variable grid rather than directly on the original irregular data, as shown in Figure 1(a). The forward noise does not directly reflect the original time intervals, while reverse denoising must process many grid lo-cations that do not correspond to actual observations or prediction targets. Recent work such as LLapDiff [45] instead performs diffu-sion in a learned latent trajectory space with stability-constrained dynamics (Figure 1(b)), but its pretrained encoder–decoder may introduce a representation bottleneck and make final forecasts de-pendent on latent reconstruction quality. These limitations raise a more direct question: can diffusion forecasting directly model the target values at irregular query points from raw observations, without constructing regular time grids or introducing an interme-diate latent target space? Figure 1(c) shows this query-structured formulation. Realizing this query-based formulation, however, presents two key challenges in noise modeling and reverse generation. First, how can the forward noising process incorporate the irregu-lar time intervals between future queries and their variable structure? Standard diffusion independently perturbs each query value with isotropic Gaussian noise, regardless of its timestamp and variable. Although effective on regularly sampled time series, such noise ignores query structure and cannot reflect local correla-tions shaped by irregular time gaps or coordinated variations across timestamps and variables. Second, during reverse generation, how can the same query receive consistent predictions when evaluated alone or within a joint forecast? Under standard isotropic noising, perturbations are independent during noising, whereas the reverse denoising model jointly updates noisy query values to learn temporal and cross-variable dependencies among irregular IMTS queries. These interactions recur across reverse steps, so the predictive distribution of a query may vary with the other queries generated jointly, resulting in discrepancies between individual and joint forecasts. To this end, we propose Query-Structured Diff usion (QSDiff), a probabilistic diffusion framework that directly operates on raw irregular query sets. To address the noise-modeling challenge, we design Scale-Aware Continuous Noise, which correlates pertur-bations according to physical time gaps between same-variable queries. It adapts the correlation scale across diffusion stages, cap-turing broader temporal variations at high-noise levels and local details at low-noise levels. Depending on dataset characteristics, an optional Low-Rank Query Residual complements this tempo-ral structure with a few shared factors that capture coordinated variations across variables. To address the reverse-generation chal-lenge, we introduce Query-Subset Consistency Regularization. It uses the denoised prediction from the full query set as a reference [17] and aligns randomly sampled subset predictions at shared queries. This encourages consistent predictions for the same query between subsets and the full set, reducing discrepancies arising from joint reverse generation. A deterministic query-wise prior mean further guides reverse denoising, reducing the search space while preserving point and probabilistic forecasting performance. We conduct experiments on multiple real-world datasets and verify the effectiveness of QSDiff from both deterministic forecasting and probabilistic forecasting perspectives. Our main contributions are summarized as follows: 
+
+• We propose Query-Structured Diffusion (QSDiff), a prob-abilistic forecasting framework that performs diffusion di-rectly in the raw irregular future query-value space, avoiding both regular-grid construction and target latent compres-sion. 
+
+• We design Scale-Aware Continuous Noise, which incorpo-rates physical time intervals and diffusion-stage-dependent temporal scales into the forward diffusion process. Depend-ing on dataset characteristics, it can be augmented with an optional Low-Rank Query Residual to capture shared uncer-tainty across queries. 
+
+• We introduce Query-Subset Consistency Regularization to promote cross-configuration consistency for overlapping queries under variations in query cardinality, timestamp distribution, and variable composition. 
+
+• We conduct extensive experiments on multiple datasets. The results show that QSDiff achieves overall state-of-the-art performance in both deterministic and probabilistic forecast-ing. 
+
+## 2 Related Work 2.1 Irregular Time Series Forecasting 
+
+Existing methods for IMTS modeling and forecasting mainly follow two directions: characterizing irregular temporal information and learning structured temporal and cross-variable dependencies. In the former direction, GRU-D [3] uses time gaps and missingness Query-Structured Diffusion for Irregular Multivariate Time Series Forecasting KDD 2027, August 1–5, 2027, San Jose, CA, USA. 
+
+patterns, while mTAN [34] learns representations from asynchro-nous observations through multi-time attention. Continuous-time models, including Latent ODE [28], Neural CDE [10], and Con-tiFormer [4], directly use timestamps to model latent dynamics. Recent methods increasingly adopt structured representations [49]. Warpformer [47] performs adaptive warping for multi-scale mod-eling, while tPatchGNN [48] and Hi-Patch [21] combine patching with graph structures to capture local and multi-scale dependen-cies. GraFITi [41] formulates forecasting as graph edge prediction, whereas HyperIMTS [14] models irregular observations using tem-poral and variable hyperedges. APN [19], ASTGI [18], and ReIMTS [13] further improve forecasting through adaptive patching, spatio-temporal interactions, and irregularity-aware multi-scale represen-tations. Most of these methods focus on deterministic forecasting. Recent studies have also explored probabilistic IMTS forecasting. ProFITi [42] models joint predictive distributions over irregular future queries, while MOSES [43] further addresses marginalization consistency through flow-based modeling. These studies extend IMTS forecasting beyond point prediction, while diffusion-based forecasting at irregular future queries remains less explored. 
+
+## 2.2 Diffusion Models for Time Series 
+
+Diffusion models have recently been applied to time series forecast-ing, generation, and imputation. TimeGrad [27] introduces diffu-sion models into autoregressive forecasting by conditioning future distributions on historical hidden states, while CSDI [36] formu-lates forecasting through conditional imputation. Later methods such as DiffusionTS [46], TSDiff [12], mrDiff [31], and TMDM [15] improve time-series diffusion through frequency-domain struc-tures, self-guidance, multi-scale modeling, and conditional priors. For irregular time series, DSPD [1] models multivariate trajecto-ries with continuous stochastic-process noise, but represents fu-ture targets as complete multivariate vectors at shared timestamps. Grid/mask methods convert raw irregular observations into reg-ular time-variable matrices before diffusion, while LLapDiff [45] models latent target trajectories with structured dynamics. Overall, most existing irregular time series diffusion methods still define the diffusion process over complete trajectories at shared times-tamps, regularized representations, or latent representation spaces, while diffusion forecasting directly over asynchronous future query values remains underexplored. 
+
+## 3 Methodology 3.1 Problem Definition 
+
+Given an irregular multivariate time series sample, the historical observations are represented as a set of observed points: 
+
+Xobs = {( 𝑡 𝑖 , 𝑐 𝑖 , 𝑥 𝑖 )} 𝐼 𝑖 =1, (1) where 𝐼 is the number of observed points in the historical window, and 𝑡 𝑖 ∈ R, 𝑐 𝑖 ∈ { 1, . . . , 𝐶 }, and 𝑥 𝑖 ∈ R denote the timestamp, vari-able index, and observed value of the 𝑖 -th observation, respectively. The forecasting targets are specified by a future query set Q =
+
+{𝑞 𝑗 }𝐾 𝑗 =1, where 𝑞 𝑗 = (𝑡 𝑞 𝑗 , 𝑐 𝑞 𝑗 ) consists of a future timestamp 𝑡 𝑞 𝑗 and a target variable index 𝑐 𝑞 𝑗 . The associated query-value set is: 
+
+YQ ={︁ (𝑞 𝑗 , 𝑦 𝑗 )}︁ 𝐾 𝑗 =1 , (2) where 𝑦 𝑗 ∈ R is the target value associated with query 𝑞 𝑗 , and 𝐾 is the number of future queries. Given Xobs and Q, probabilistic IMTS forecasting aims to learn 
+
+𝑝 𝜃 (Y Q | X obs , Q) .
+
+## 3.2 Structure Overview 
+
+As illustrated in Figure 2, QSDiff consists of three components: (a) Query Representation, (b) Scale-Aware Forward Diffusion, and (c) Consistency-Regularized Denoising. Query Representation sepa-rately encodes raw historical observations and future time-variable queries while aligning target values with ordered query slots. Scale-Aware Forward Diffusion constructs stage-dependent structured noise from physical time gaps between queries. Finally, the denois-ing network progressively recovers future query values conditioned on historical observations, while Query-Subset Consistency Regu-larization reduces prediction discrepancies across query configura-tions. 
+
+## 3.3 Query Representation 
+
+QSDiff separately represents the historical observations and future queries while sharing the time and channel encoders between the two branches. 
+
+Observation and query encoding. Let (𝑡 𝑖 , 𝑐 𝑖 , 𝑥 𝑖 ) denote an observation in Xobs . Its timestamp, variable index, and observed value are processed by a Time Encoding 𝐸 𝑡 , a Channel Embedding 
+
+𝐸 𝑐 , and a Value Encoder 𝐸 𝑥 , respectively. Each component is imple-mented using a Multi-Layer Perceptron (MLP). Their outputs are concatenated and projected by an observation MLP to obtain the historical representation: 
+
+hobs  
+
+> 𝑖
+
+= 𝐹 obs (𝐸 𝑡 (𝑡 𝑖 ) ⊕ 𝐸 𝑐 (𝑐 𝑖 ) ⊕ 𝐸 𝑥 (𝑥 𝑖 )) , (3) where ⊕ denotes vector concatenation. Applying this operation to all historical observations produces Hobs = {hobs  
+
+> 𝑖
+
+}𝐼 𝑖 =1.Each future query 𝑞 𝑗 = (𝑡 𝑞 𝑗 , 𝑐 𝑞 𝑗 ) contains a timestamp and a target variable index. QSDiff reuses the Time Encoding 𝐸 𝑡 and Channel Embedding 𝐸 𝑐 , and applies a query MLP to obtain the query representation: 
+
+h𝑞 𝑗 = 𝐹 𝑞 (︂ 𝐸 𝑡 (𝑡 𝑞 𝑗 ) ⊕ 𝐸 𝑐 (𝑐 𝑞 𝑗 ))︂ . (4) Applying this operation to all future queries produces HQ = {h𝑞 𝑗 }𝐾 𝑗 =1.
+
+Query-value alignment. Since YQ is represented as a set, its values must be aligned with the ordered query slots used by the diffusion model. QSDiff applies query-value alignment to obtain: 
+
+y0 = Align (Y Q, Q) = (𝑦 0,1, . . . , 𝑦 0,𝐾 )⊤, (5) where 𝑦 0,𝑗 is the target value associated with query 𝑞 𝑗 . The vector 
+
+y0 denotes the clean query-value state at diffusion step 0. Therefore, 
+
+HQ , y0, 𝝁 Q , and all subsequent noisy and denoised states follow the same query ordering. For mini-batch processing, padded query positions are handled using a query mask. 
+
+## 3.4 Scale-Aware Forward Diffusion 
+
+QSDiff constructs structured perturbations from physical time gaps between future queries, adjusts their temporal correlation range across diffusion stages, and optionally supplements the forward KDD 2027, August 1–5, 2027, San Jose, CA, USA. Haokai Wang et al. 
+
+Figure 2: Overview of QSDiff. (a) Query Representation with Query-Value Alignment. (b) Scale-Aware Forward Diffusion with an optional Low-Rank Query Residual. (c) Consistency-Regularized Denoising with Query-Subset Consistency. 
+
+noise with an explicit low-rank cross-channel covariance compo-nent. 
+
+Stage-Aware Scale Factor. Let 𝑠 ∈ { 1, . . . , 𝑆 } denote the diffu-sion step and 𝛽 𝑠 ∈ ( 0, 1) the noise schedule. We define 𝛼 𝑠 = 1 − 𝛽 𝑠 ,¯𝛼 𝑠 =∏︁ 𝑠 𝑢 =1 𝛼 𝑢 , and ¯ 𝛼 0 = 1. QSDiff adjusts the temporal correlation range according to the accumulated noise level 1 − ¯𝛼 𝑠 :
+
+𝜌 𝑠 = 𝜌 min + ( 𝜌 max − 𝜌 min )( 1 − ¯𝛼 𝑠 ), (6) where 0 < 𝜌 min ≤ 𝜌 max specify the minimum and maximum scale factors, respectively. At high-noise stages, 𝜌 𝑠 approaches 𝜌 max and produces broader temporal correlations. At low-noise stages, it approaches 𝜌 min and focuses correlations on temporally nearby queries. 
+
+Multi-Scale Kernel and Query Covariance. Let Δ𝑡 𝑖 𝑗 = |𝑡 𝑞 𝑖 −𝑡 𝑞 𝑗 |
+
+denote the physical time gap between the 𝑖 -th and 𝑗 -th future queries. QSDiff constructs their temporal correlation using the following Multi-Scale Kernel: 
+
+𝑘 𝑠 (Δ𝑡 𝑖 𝑗 ) =
+
+> 𝑅
+
+∑︁  
+
+> 𝑟 =1
+
+𝑤 𝑟 exp (︃ − Δ𝑡 𝑖 𝑗 
+
+ℓ𝑟 𝜌 𝑠 )︃ , (7) where 𝑅 is the number of temporal scales, ℓ𝑟 > 0 is the 𝑟 -th temporal correlation length, and 𝑤 𝑟 ≥ 0 is its mixture weight, with ∑︁ 𝑅 𝑟 =1 𝑤 𝑟 =
+
+1. Short correlation lengths characterize local variations between nearby timestamps, while longer correlation lengths cover wider temporal ranges. The factor 𝜌 𝑠 jointly rescales these correlation lengths at each diffusion step. Based on this kernel, the covariance between two future queries is defined as: 
+
+𝚺 𝑠 [𝑖, 𝑗 ] = 1(𝑐 𝑞 𝑖 = 𝑐 𝑞 𝑗 )𝑘 𝑠 (Δ𝑡 𝑖 𝑗 ) + 𝜎 2jitter 1(𝑖 = 𝑗 ), (8) where 𝜎 2jitter > 0 is a diagonal jitter term for numerical stability. Accordingly, the newly injected perturbation at step 𝑠 follows 𝝃 𝑠 ∼N ( 0, 𝚺 𝑠 ), whose channel-wise block covariance correlates queries from the same variable according to their continuous time gaps while assigning zero covariance between different variables in this component. 
+
+Low-Rank Query Residual. The covariance above models temporal correlations within each variable. To further supplement the forward perturbations with explicit cross-variable structure, a factor encoder maps the query time, channel, and same-variable historical gap and density into a factor matrix 𝚽 Q ∈ R𝐾 ×𝑑 , where 𝑑 
+
+denotes the low-rank dimension. At each diffusion step 𝑠 , a Gaussian factor vector z𝑠 is independently sampled and shared across all queries. The low-rank residual is defined as: 
+
+𝝃 lr ,𝑠 = 𝚽 Q z𝑠 
+
+√𝑑 , z𝑠 ∼ N ( 0, I) . (9) Each row of 𝚽 Q determines how the corresponding query responds to the shared factor vector, thereby adding an explicit low-rank cross-channel covariance term to the forward perturbation. Using the diffusion noise level 𝜈 𝑠 = 1 − ¯𝛼 𝑠 , the residual is combined with Query-Structured Diffusion for Irregular Multivariate Time Series Forecasting KDD 2027, August 1–5, 2027, San Jose, CA, USA. 
+
+the step-wise perturbation as: 
+
+𝝃 𝑠 ← 𝝃 𝑠 + √𝜆 LR 𝜈 𝑠 𝝃 lr ,𝑠 
+
+√1 + 𝜆 LR 𝜈 𝑠 
+
+, (10) where 𝜆 LR controls the contribution of the low-rank residual. For notational simplicity, 𝝃 𝑠 is overwritten by the composite pertur-bation in Eq. (10). The normalization moderates changes in the overall noise magnitude across diffusion stages. Since the benefit of this optional component is dataset-dependent, the following deriva-tions and algorithms describe the base QSDiff with 𝜆 LR = 0. The corresponding covariance extension and dataset-wise activation analysis are provided in Appendices A and E.3, respectively. 
+
+Forward process. Given the historical observations and future queries, a pretrained deterministic forecaster produces the query-wise prior mean 𝝁 Q = 𝑔 𝜙 (X obs , Q) , where 𝝁 Q ∈ R𝐾 follows the same query ordering as y0.Conditioned on Q, a new perturbation 𝝃 𝑠 is independently sam-pled at each diffusion step. This defines the prior-centered forward process as a Markov chain: 
+
+𝑞 (y1: 𝑆 | y0, 𝝁 Q, Q) =
+
+> 𝑆
+
+∏︂ 
+
+> 𝑠 =1
+
+𝑞 (y𝑠 | y𝑠 −1, 𝝁 Q, Q) . (11) Each transition is defined as: 
+
+𝑞 (y𝑠 | y𝑠 −1, 𝝁 Q, Q) = N(︁ √𝛼 𝑠 y𝑠 −1 + ( 1 − √𝛼 𝑠 )𝝁 Q, 𝛽 𝑠 𝚺 𝑠 )︁ . (12) Using √︁ 𝛽 𝑠 𝝃 𝑠 as the noise added at step 𝑠 , the accumulated pertur-bation 𝝐 𝑠 and its covariance V𝑠 satisfy: 
+
+𝝐 0 = 0, 𝝐 𝑠 = √𝛼 𝑠 𝝐 𝑠 −1 +√︁ 𝛽 𝑠 𝝃 𝑠 ,
+
+V0 = 0, V𝑠 = 𝛼 𝑠 V𝑠 −1 + 𝛽 𝑠 𝚺 𝑠 . (13) Since the step-wise perturbations are independent Gaussian vectors, the accumulated perturbation follows N ( 0, V𝑠 ).The noisy state at step 𝑠 can therefore be sampled directly from 
+
+y0:
+
+y𝑠 = √ ¯𝛼 𝑠 y0 + ( 1 − √ ¯𝛼 𝑠 )𝝁 Q + 𝝐 𝑠 . (14) As the diffusion step increases, the mean moves from the clean query values toward the query-wise prior, while the covariance evolves according to V𝑠 .
+
+## 3.5 Consistency-Regularized Denoising 
+
+Query-conditioned denoising network. Let 𝑓 𝜃 denote the query-conditioned denoising network, implemented with a Transformer architecture [37]. It takes the noisy query values, query representa-tions, historical representations, query-wise prior mean, and dif-fusion step as inputs. For the full query set, the clean query-value prediction is defined as: ˆy0,Q = 𝑓 𝜃 (y𝑠 , HQ, Hobs , 𝝁 Q, 𝑠 ) . (15) 
+
+Query-subset consistency. Let 𝜋 Q ∈ ( 0, 1] denote the query retention probability. Each mask entry is independently sampled as 𝑚 𝑗 ∼ Bernoulli (𝜋 Q ), forming a binary mask m ∈ { 0, 1}𝐾 . Empty subsets are rejected and resampled, ensuring |Q ′ | ≥ 1. The corre-sponding query subset is Q′ = Πm (Q) , where Πm (·) selects the query positions indicated by m. The query-aligned inputs of the subset branch are obtained using the same projection: 
+
+y𝑠, Q′ = Πm (y𝑠 ), HQ′ = Πm (H Q ), 𝝁 Q′ = Πm (𝝁 Q ). (16) Using these projected inputs, the subset prediction is defined as: ˆy0,Q′ = 𝑓 𝜃 (︁ y𝑠, Q′ , HQ′ , Hobs , 𝝁 Q′ , 𝑠 )︁ . (17) The consistency loss aligns this prediction with the projected full-query prediction: 
+
+Lcons = 1
+
+|Q ′ | ˆy0,Q′ − sg (︁ Πm(︁ ˆy0,Q)︁)︁ 22 , (18) where |Q ′ | =∑︁ 𝐾 𝑗 =1 𝑚 𝑗 and sg (·) denotes the stop-gradient oper-ation. This objective serves as an empirical cross-configuration regularizer rather than guaranteeing exact marginalization consis-tency of the induced predictive distributions. 
+
+Backward process. The one-step posterior induced by the for-ward process is defined as: 
+
+𝑞 (y𝑠 −1 | y𝑠 , y0, 𝝁 Q, Q) = N(︂˜︁ 𝝁 𝑠 ,˜︁ V𝑠 )︂ . (19) The posterior mean is written as: ˜︁ 
+
+𝝁 𝑠 = 𝚪 0,𝑠 y0 + 𝚪 1,𝑠 y𝑠 + 𝚪 2,𝑠 𝝁 Q . (20) The coefficients and posterior covariance are defined as: 
+
+𝚪 0,𝑠 = √ ¯𝛼 𝑠 −1 𝛽 𝑠 𝚺 𝑠 V−1 
+
+> 𝑠
+
+, 𝚪 1,𝑠 = √𝛼 𝑠 V𝑠 −1V−1 
+
+> 𝑠
+
+,
+
+𝚪 2,𝑠 = I − 𝚪 0,𝑠 − 𝚪 1,𝑠 ,˜︁ V𝑠 = V𝑠 −1 − 𝛼 𝑠 V𝑠 −1V−1 
+
+> 𝑠
+
+V𝑠 −1.
+
+(21) All covariance sampling and linear solves are implemented using Cholesky factorization. The denoising network parameterizes 𝑝 𝜃 
+
+to approximate this posterior by replacing y0 with ˆ y0,Q :
+
+𝑝 𝜃 (y𝑠 −1 | y𝑠 , Xobs , Q) = N(︂˜︁ 𝝁 𝜃,𝑠 ,˜︁ V𝑠 )︂ ,˜︁ 
+
+𝝁 𝜃,𝑠 = 𝚪 0,𝑠 ˆy0,Q + 𝚪 1,𝑠 y𝑠 + 𝚪 2,𝑠 𝝁 Q .
+
+(22) 
+
+## 3.6 Training and Inference 
+
+The denoising network is trained using a direct clean query-value denoising objective: 
+
+Ldiff = E𝑠, 𝝐 𝑠 [︃ 1
+
+𝐾 ˆy0,Q − y0 22]︃ . (23) Combining the denoising loss with the query-subset consistency loss, the complete training objective is defined as: 
+
+L = Ldiff + 𝜆 cons Lcons , (24) where 𝜆 cons controls the weight of consistency regularization. During inference, when ¯ 𝛼 𝑆 is sufficiently close to zero, the termi-nal noisy state is initialized from the query-wise prior distribution: 
+
+y𝑆 ∼ N ( 𝝁 Q, V𝑆 ) . (25) Starting from y𝑆 , QSDiff iteratively applies the learned reverse process to generate a future query-value prediction. The complete training and inference procedures are summarized in Algorithms 1 and 2, respectively. 
+
+## 4 Experiments 4.1 Setup 
+
+Datasets. To evaluate QSDiff on irregular multivariate time series forecasting, we conduct experiments on four public IMTS datasets: MIMIC [9], PhysioNet’12 [35], HumanActivity [28], and USHCN [23]. These datasets cover healthcare, biomechanics, and climate domains, and differ in variable dimensionality, sequence length, and KDD 2027, August 1–5, 2027, San Jose, CA, USA. Haokai Wang et al. 
+
+Table 1: Deterministic forecasting results on IMTS datasets. Lower is better.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    
+
+> Models HumanActivity MIMIC PhysioNet’12 USHCN MSE MAE MSE MAE MSE MAE MSE MAE
+> Regular PatchTST 0.0765 ±0.0022 0.1763 ±0.0045 0.5788 ±0.0070 0.4715 ±0.0041 0.3395 ±0.0007 0.3916 ±0.0009 0.2595 ±0.0443 0.3561 ±0.0470
+> iTransformer 0.0904 ±0.0046 0.2017 ±0.0046 0.5814 ±0.0064 0.4806 ±0.0019 0.3914 ±0.0025 0.4383 ±0.0023 0.2579 ±0.0148 0.3343 ±0.0105
+> TimeMixer 0.0598 ±0.0025 0.1561 ±0.0049 0.5130 ±0.0052 0.4427 ±0.0035 0.3229 ±0.0014 0.3764 ±0.0019 0.3360 ±0.1420 0.3797 ±0.0828
+> TimeGrad 0.0828 ±0.0055 0.1906 ±0.0111 0.7959 ±0.0477 0.5356 ±0.0141 0.4292 ±0.0110 0.4309 ±0.0033 0.2481 ±0.0556 0.3029 ±0.0358
+> CSDI 2.0671 ±0.1869 1.0185 ±0.0754 0.7854 ±0.0218 0.5663 ±0.0083 0.5541 ±0.0179 0.5300 ±0.0117 0.3050 ±0.0535 0.3918 ±0.0543
+> DiffusionTS 0.0534 ±0.0013 0.1371 ±0.0026 0.6861 ±0.0537 0.5082 ±0.0072 0.3906 ±0.0110 0.4155 ±0.0064 0.6686 ±0.0791 0.5547 ±0.0261
+> TMDM 0.1106 ±0.0114 0.2451 ±0.0116 0.5432 ±0.0085 0.4696 ±0.0025 0.3763 ±0.0085 0.4318 ±0.0088 0.2699 ±0.0327 0.3074 ±0.0161
+> Irregular mTAN 0.0853 ±0.0026 0.2070 ±0.0044 0.9330 ±0.0438 0.6547 ±0.0138 0.3742 ±0.0025 0.4241 ±0.0017 0.6569 ±0.1783 0.5316 ±0.0333
+> NeuralFlows 0.1685 ±0.0072 0.3113 ±0.0083 0.6592 ±0.0047 0.5314 ±0.0027 0.4049 ±0.0031 0.4460 ±0.0027 0.4168 ±0.0429 0.3353 ±0.0075
+> CRU 0.1409 ±0.0086 0.2652 ±0.0131 0.6547 ±0.0042 0.5239 ±0.0023 0.6183 ±0.0022 0.5781 ±0.0019 0.2381 ±0.0211 0.3200 ±0.0207
+> GNeuralFlow 0.2478 ±0.0404 0.3720 ±0.0271 0.9607 ±0.0369 0.6527 ±0.0150 0.8584 ±0.0932 0.6845 ±0.0353 0.2496 ±0.0356 0.3328 ±0.0222
+> GRU-D 0.1696 ±0.0313 0.3101 ±0.0257 0.5246 ±0.0070 0.4572 ±0.0041 0.3418 ±0.0024 0.3997 ±0.0011 0.2713 ±0.0066 0.2966 ±0.0038
+> Raindrop 0.0936 ±0.0085 0.2155 ±0.0119 0.5115 ±0.0058 0.4426 ±0.0033 0.3452 ±0.0011 0.4024 ±0.0007 0.1943 ±0.0079 0.2928 ±0.0065
+> tPatchGNN 0.0454 ±0.0027 0.1279 ±0.0070 0.4603 ±0.0067 0.4035 ±0.0033 0.3089 ±0.0017 0.3658 ±0.0022 0.2326 ±0.0680 0.2853 ±0.0201
+> Warpformer 0.0448 ±0.0009 0.1229 ±0.0014 0.4516 ±0.0034 0.3986 ±0.0027 0.3075 ±0.0025 0.3636 ±0.0018 0.1845 ±0.0030 0.2719 ±0.0032
+> GraFITi 0.0418 ±0.0003 0.1145 ±0.0007 0.4092 ±0.0118 0.3757 ±0.0040 0.3030 ±0.0009 0.3602 ±0.0005 0.1852 ±0.0019 0.2745 ±0.0081
+> Hi-Patch 0.0481 ±0.0006 0.1257 ±0.0015 0.4811 ±0.0038 0.4160 ±0.0022 0.3165 ±0.0026 0.3745 ±0.0013 0.2277 ±0.0109 0.2846 ±0.0086
+> HyperIMTS 0.0414 ±0.0002 0.1140 ±0.0001 0.3900 ±0.0032 0.3698 ±0.0017 0.2998 ±0.0005 0.3604 ±0.0010 0.1886 ±0.0248 0.2720 ±0.0095
+> APN 0.0441 ±0.0006 0.1229 ±0.0019 0.4483 ±0.0006 0.3961 ±0.0014 0.3128 ±0.0004 0.3652 ±0.0009 0.1904 ±0.0228 0.2795 ±0.0056
+> ProFITi 0.0470 ±0.0030 0.1225 ±0.0103 0.5269 ±0.0526 0.4082 ±0.0193 0.3483 ±0.0097 0.3776 ±0.0035 0.2077 ±0.0194 0.2695 ±0.0084
+> MOSES 0.2422 ±0.0044 0.1157 ±0.0042 0.9045 ±0.0783 0.5967 ±0.0397 0.3847 ±0.0126 0.4129 ±0.0085 0.2784 ±0.0127 0.3543 ±0.0129
+> LLapDiff 0.2620 ±0.0559 0.3705 ±0.0426 0.8801 ±0.0070 0.6170 ±0.0083 0.6322 ±0.0046 0.5953 ±0.0027 0.2707 ±0.0230 0.3208 ±0.0141
+> QSDiff (Ours) 0.0412 ±0.0002 0.1139 ±0.0004 0.3863 ±0.0011 0.3694 ±0.0005 0.2995 ±0.0003 0.3601 ±0.0011 0.1711 ±0.0062 0.2665 ±0.0135
+
+observation density. All datasets are split into training, validation, and test sets with a ratio of 80%, 10%, and 10%, respectively. Detailed descriptions of the datasets are provided in Appendix C. 
+
+Baselines. We compare QSDiff with representative baseline models from four categories: (1) regular deterministic forecasting models, including PatchTST [25], iTransformer [20], and TimeMixer [40]; (2) regular probabilistic or diffusion-based models, including TimeGrad [27], CSDI [36], DiffusionTS [46], and TMDM [15]; (3) irregular deterministic IMTS models, including mTAN [34], GRU-D [3], Raindrop [50], Warpformer [47], tPatchGNN [48], GraFITi [41], Hi-Patch [21], HyperIMTS [14], and APN [19]; and (4) irregular probabilistic or continuous-time models, including NeuralFlows [2], CRU [30], GNeuralFlow [24], ProFITi [42], MOSES [43], and LLapDiff [45]. We additionally construct HyperIMTS-Gaussian to assess whether the probabilistic gains of QSDiff mainly arise from its deterministic prior. This baseline uses the frozen HyperIMTS prediction as the mean and independently samples each query value from a Gaussian distribution whose variable-specific residual variance is estimated on the validation set. 
+
+Implementation details. All experiments are conducted on an NVIDIA GeForce RTX 4090 24GB GPU. We use the same data splits and evaluation protocol across all datasets, select the check-point with the best validation performance for testing, and repeat each experiment over five random seeds to report the mean and standard deviation. Models are optimized with Adam [11] for at most 200 epochs, with early stopping patience of 10. For QSDiff, a frozen pretrained HyperIMTS model is used to produce the query-wise prior mean. At test time, 25 forecast samples are generated for each instance. The sample mean is used for MSE and MAE. Probabilistic forecasting is evaluated using CRPS [22] and CRPS sum 
+
+[29]. We additionally report the Energy Score [6] and QICE [7] to evaluate multivariate distribution quality and marginal calibra-tion, with QICE reported as a percentage. Further implementation and additional experiments are provided in Appendices D and E, respectively. 
+
+## 4.2 Main Results 
+
+Tables 1 and 2 present the overall deterministic and probabilistic forecasting results. QSDiff achieves state-of-the-art performance in both deterministic and probabilistic forecasting. For deterministic forecasting, QSDiff obtains the lowest MSE and MAE across all four datasets, and further reduces MSE and MAE on USHCN by 7.26% and 1.11% over the previous best results. Compared with regular forecasting models that rely on fixed-grid representations, QSDiff directly operates on the target values associated with future queries, avoiding the redundancy from regularization, padding, and observa-tion masks, as well as the loss of temporal interval information. For probabilistic forecasting, QSDiff reduces the CRPS/CRPS sum error by 5.47% on average over the second-best methods and consistently outperforms the query-based flow models ProFITi and MOSES across all four datasets. Against HyperIMTS-Gaussian, which adds independent Gaussian uncertainty to the same frozen prior, QSDiff reduces CRPS and CRPS sum by 11.89% and 11.19% on average. This indicates that its gains extend beyond the deterministic prior and simple Gaussian uncertainty. Unlike diffusion approaches based on regularized representations or latent state spaces, QSDiff di-rectly generates values at irregular future queries, preserving their alignment with target timestamps and variables. Table 3 further evaluates predictive distribution quality and cal-ibration. QSDiff achieves the lowest Energy Score across all four datasets, indicating that its generated samples better capture the true multivariate target distribution, while also obtaining the lowest Query-Structured Diffusion for Irregular Multivariate Time Series Forecasting KDD 2027, August 1–5, 2027, San Jose, CA, USA. 
+
+Table 2: Probabilistic forecasting results on IMTS datasets. Lower is better. 
+
+Models HumanActivity MIMIC PhysioNet’12 USHCN CRPS CRPS sum CRPS CRPS sum CRPS CRPS sum CRPS CRPS sum 
+
+> Regular
+
+TimeGrad 0.1448 ± 0.0048 0.2937 ± 0.0189 0.4126 ± 0.0094 1.1023 ± 0.0445 0.3213 ± 0.0037 1.2265 ± 0.0237 0.2288 ± 0.0222 0.2426 ± 0.0227 
+
+CSDI 0.7207 ± 0.0605 2.2122 ± 0.1953 0.3864 ± 0.0068 1.1490 ± 0.0186 0.3566 ± 0.0060 1.5374 ± 0.0318 0.2189 ± 0.0208 0.2370 ± 0.0242 
+
+DiffusionTS 0.1239 ± 0.0024 0.2200 ± 0.0040 0.4536 ± 0.0056 1.1508 ± 0.0295 0.3424 ± 0.0090 1.2656 ± 0.0256 0.4987 ± 0.0290 0.5318 ± 0.0308 
+
+TMDM 0.1904 ± 0.0084 0.3692 ± 0.0275 0.3433 ± 0.0029 0.9297 ± 0.0108 0.3148 ± 0.0041 1.2037 ± 0.0434 0.2322 ± 0.0145 0.2464 ± 0.0162 
+
+> Irregular
+
+NeuralFlows 0.3112 ± 0.0058 0.5648 ± 0.0104 0.5267 ± 0.0047 1.3814 ± 0.0127 0.4441 ± 0.0032 1.6247 ± 0.0101 0.3262 ± 0.0081 0.3579 ± 0.0075 
+
+CRU 0.3168 ± 0.0125 0.5576 ± 0.0251 0.4497 ± 0.0031 1.1092 ± 0.0067 0.4799 ± 0.0091 1.5987 ± 0.0072 0.3674 ± 0.0274 0.3841 ± 0.0290 
+
+GNeuralFlow 0.3453 ± 0.0254 0.5355 ± 0.0455 0.6295 ± 0.0181 1.6233 ± 0.0042 0.6680 ± 0.0353 1.7919 ± 0.0651 0.2959 ± 0.0252 0.3125 ± 0.0262 
+
+ProFITi 0.0959 ± 0.0077 0.1848 ± 0.0143 0.3011 ± 0.0117 0.8617 ± 0.0317 0.2769 ± 0.0022 1.1378 ± 0.0160 0.1814 ± 0.0045 0.1928 ± 0.0047 
+
+MOSES 0.1782 ± 0.0021 0.3155 ± 0.0064 0.4204 ± 0.0292 1.0843 ± 0.0752 0.2992 ± 0.0062 1.1465 ± 0.0154 0.2182 ± 0.0053 0.2313 ± 0.0063 
+
+LLapDiff 0.2736 ± 0.0324 0.5044 ± 0.0509 0.4950 ± 0.0061 1.2247 ± 0.0133 0.4819 ± 0.0031 1.3023 ± 0.0110 0.2569 ± 0.0176 0.2702 ± 0.0187 
+
+HyperIMTS-Gaussian 0.0997 ± 0.0020 0.1895 ± 0.0009 0.3162 ± 0.0025 0.9212 ± 0.0036 0.2884 ± 0.0003 1.1428 ± 0.0022 0.2128 ± 0.0034 0.2231 ± 0.0020 
+
+QSDiff (Ours) 0.0841 ± 0.0018 0.1680 ± 0.0008 0.2873 ± 0.0033 0.7983 ± 0.0086 0.2676 ± 0.0014 1.0765 ± 0.0340 0.1797 ± 0.0034 0.1913 ± 0.0038 
+
+Table 3: Energy Score and QICE results on IMTS datasets. Lower is better.     
+
+> Dataset Model Energy Score QICE HumanActivity
+> ProFITi
+
+0.7030 ± 0.0033 1.5465 ± 0.0871  
+
+> MOSES
+
+1.2128 ± 0.0164 0.6892 ± 0.0801  
+
+> TMDM
+
+1.2513 ± 0.0723 4.0519 ± 0.4527  
+
+> QSDiff
+
+0.6877 ± 0.0005 0.6249 ± 0.1161  
+
+> MIMIC
+> ProFITi
+
+1.9203 ± 0.7429 1.0728 ± 0.2111  
+
+> MOSES
+
+1.8577 ± 0.0683 1.0406 ± 0.0703  
+
+> TMDM
+
+1.5509 ± 0.0043 1.2067 ± 0.1534  
+
+> QSDiff
+
+1.3292 ± 0.0111 1.1052 ± 0.4641  
+
+> PhysioNet’12
+> ProFITi
+
+1.7272 ± 0.0094 0.9025 ± 0.0713  
+
+> MOSES
+
+1.8328 ± 0.0381 0.8960 ± 0.0647  
+
+> TMDM
+
+1.8306 ± 0.0216 1.4408 ± 0.2459  
+
+> QSDiff
+
+1.6679 ± 0.0010 0.8473 ± 0.0163  
+
+> USHCN
+> ProFITi
+
+0.4438 ± 0.0128 5.1346 ± 0.1554  
+
+> MOSES
+
+0.5294 ± 0.0066 5.3008 ± 0.4276  
+
+> TMDM
+
+0.5441 ± 0.0281 3.8591 ± 0.3187  
+
+> QSDiff
+
+0.4435 ± 0.0049 3.7127 ± 1.0175 
+
+QICE on three datasets. On MIMIC, its QICE is slightly higher than those of MOSES and ProFITi, possibly because high dimensionality and uneven observation density make marginal calibration across variables more difficult. 
+
+## 4.3 Ablation Study 
+
+To verify the effectiveness of the key designs in QSDiff, we con-struct three ablation variants for comparison, with results reported in Table 4. Specifically, (1) w/o continuous noise replaces the Scale-Aware Continuous Noise with standard i.i.d. Gaussian noise; (2) w/o prior guidance removes the query-wise prior mean, so the diffusion process is no longer guided by a deterministic prior prediction; and (3) w/o query-subset consistency removes the Query-Subset Consistency Regularization, without promoting pre-diction consistency across different query subsets. As shown in Table 4, the full model achieves the lowest MSE and CRPS on all four datasets. Replacing Scale-Aware Continuous Noise with i.i.d. Gaussian noise consistently worsens performance, con-firming the benefits of modeling query correlations based on phys-ical time gaps and adapting the correlation scale across diffusion 
+
+Table 4: Ablation study of QSDiff on four datasets. Lower is better.     
+
+> Dataset Variant MSE CRPS HumanActivity
+> Full
+
+0.0412 ± 0.0002 0.0841 ± 0.0018  
+
+> w/o cont. noise
+
+0.0457 ± 0.0006 0.0909 ± 0.0017  
+
+> w/o prior guid.
+
+0.0436 ± 0.0003 0.0869 ± 0.0014  
+
+> w/o query cons.
+
+0.0425 ± 0.0003 0.0853 ± 0.0008  
+
+> MIMIC
+> Full
+
+0.3863 ± 0.0011 0.2873 ± 0.0033  
+
+> w/o cont. noise
+
+0.4081 ± 0.0079 0.3081 ± 0.0079  
+
+> w/o prior guid.
+
+0.4324 ± 0.0101 0.3118 ± 0.0021  
+
+> w/o query cons.
+
+0.3955 ± 0.0048 0.3087 ± 0.0026  
+
+> PhysioNet’12
+> Full
+
+0.2995 ± 0.0003 0.2676 ± 0.0014  
+
+> w/o cont. noise
+
+0.3176 ± 0.0016 0.2764 ± 0.0017  
+
+> w/o prior guid.
+
+0.3259 ± 0.0077 0.2795 ± 0.0025  
+
+> w/o query cons.
+
+0.3016 ± 0.0019 0.2897 ± 0.0010  
+
+> USHCN
+> Full
+
+0.1711 ± 0.0062 0.1797 ± 0.0034  
+
+> w/o cont. noise
+
+0.1916 ± 0.0102 0.1919 ± 0.0069  
+
+> w/o prior guid.
+
+0.1794 ± 0.0136 0.2004 ± 0.0145  
+
+> w/o query cons.
+
+0.1765 ± 0.0053 0.1857 ± 0.0107 
+
+Table 5: Ablation of the Scale-Aware Continuous Noise for-mulation on USHCN. Lower is better.        
+
+> Noise Components MSE CRPS Multi-Scale Stage-Aware Low-Rank
+> ✗✗✗
+
+0.1904 ± 0.0130 0.2230 ± 0.0163    
+
+> ✓✗✗
+
+0.1874 ± 0.0144 0.1911 ± 0.0179    
+
+> ✓✓✗
+
+0.1819 ± 0.0135 0.1884 ± 0.0104    
+
+> ✓✓✓
+
+0.1711 ± 0.0062 0.1797 ± 0.0034 
+
+stages. Removing prior guidance also has a negative effect. Remov-ing Query-Subset Consistency Regularization similarly degrades performance across datasets. The observed degradation indicates that aligning full-set and subset predictions improves robustness to changes in query configuration. Table 5 ablates the components of Scale-Aware Continuous Noise. The first row uses basic single-scale continuous noise. Successively adding the Multi-Scale Kernel, Stage-Aware mechanism, and Low-Rank component progressively reduces MSE and CRPS on USHCN. KDD 2027, August 1–5, 2027, San Jose, CA, USA. Haokai Wang et al. 
+
+Table 6: Average Cross-Configuration Wasserstein-1 over 
+
+𝜋 Q ∈ { 0.25 , 0.50 , 0.75 , 0.90 } on four datasets. Lower is better.   
+
+> Dataset Cross-Configuration
+
+𝑊 1 Reduction w/o Query Cons. QSDiff HumanActivity 0.0507 ± 0.0012 0.0486 ± 0.0005 4.14%  
+
+> MIMIC
+
+0.1394 ± 0.0053 0.1261 ± 0.0059 9.54%  
+
+> PhysioNet’12
+
+0.0363 ± 0.0021 0.0337 ± 0.0018 7.16%  
+
+> USHCN
+
+0.1058 ± 0.0076 0.0994 ± 0.0080 6.05% 
+
+The Multi-Scale Kernel captures correlations over different tempo-ral ranges, the Stage-Aware mechanism adapts the correlation scale across diffusion stages, and the Low-Rank component further cap-tures shared variations across queries. These results demonstrate the complementary roles of the three components. A dataset-wise analysis of the optional Low-Rank component is provided in Ap-pendix E.3. Table 6 evaluates Query-Subset Consistency Regularization us-ing the average cross-configuration Wasserstein-1 distance [26] across four IMTS datasets. This metric measures the discrepancy be-tween predictive distributions at shared queries under the full query set and its retained subsets, with lower values indicating greater agreement between the corresponding predictive distributions. For each dataset, we report the average 𝑊 1 over four query retention ratios, 𝜋 Q ∈ { 0.25 , 0.50 , 0.75 , 0.90 }, with 25 forecast samples per configuration and five random seeds. Across all four datasets and the evaluated retention ratios, QSDiff achieves lower 𝑊 1 than the variant without consistency regularization. This demonstrates that the regularization helps reduce predictive distribution discrepancies induced by changes in query configuration. 
+
+## 4.4 Parameter Sensitivity 
+
+Grid sensitivity. To evaluate grid dependence, we vary the history grid size 𝐻 of fixed-grid diffusion baselines from coarse to fine while keeping the future grid fixed. We also include QSDiff-Grid, which uses the same fixed future grid as the baselines while keeping all other QSDiff components unchanged. The results are shown in Figure 3. Preferred grid settings vary across datasets and architectures, making grid size an additional data- and model-dependent hyperpa-rameter. QSDiff outperforms QSDiff-Grid on all four datasets. Since the two variants differ only in future target representation, this con-trolled comparison suggests that the gains partly arise from direct query-space diffusion, which avoids grid selection and redundant masked locations while preserving irregular temporal structure. 
+
+Query-subset retention sensitivity. The retention probability 
+
+𝜋 Q controls the proportion of queries retained in each subset during consistency training. As reported in Table 7, the best performance is obtained at 𝜋 Q = 0.50 on HumanActivity and 0 .75 on MIMIC. An overly low retention probability provides insufficient query context, whereas an overly high one makes the subset too simi-lar to the full query set, weakening the consistency constraint. A moderate retention probability therefore balances retaining query relationships with introducing meaningful variation in query con-figuration. 1.75 2.00 2.25 HumanActivity               
+
+> 128 256 512
+> History Grid H
+> 0.00 0.05 0.10 0.15 0.20 CSDI DiffusionTS TMDM TimeGrad QSDiff QSDiff-Grid 0.0 0.2 0.4 0.6 0.8 1.0 0.0 0.2 0.4 0.6 0.8 1.0
+> MSE
+> 36 72 144
+> History Grid H
+> 0.40 0.50 0.60 0.70 0.80
+> MIMIC
+> CSDI DiffusionTS TMDM TimeGrad QSDiff QSDiff-Grid
+> 18 36 72
+> History Grid H
+> 0.30 0.35 0.40 0.45 0.50 0.55 0.60
+> MSE
+> PhysioNet'12
+> CSDI DiffusionTS TMDM TimeGrad QSDiff QSDiff-Grid
+> 75 150 300
+> History Grid H
+> 0.20 0.30 0.40 0.50 0.60 0.70 0.80
+> USHCN
+> CSDI DiffusionTS TMDM TimeGrad QSDiff QSDiff-Grid
+
+Figure 3: Comparison of QSDiff and fixed-grid diffusion base-lines under different grid settings. QSDiff-Grid uses a fixed future grid, whereas QSDiff requires no grid construction. Table 7: Sensitivity to the query retention probability 𝜋 Q used in query-subset consistency. Lower is better.   
+
+> Dataset Retention
+
+𝝅 Q MSE CRPS HumanActivity 
+
+0.25 0.0415 ± 0.0002 0.0907 ± 0.0010 0.50 0.0412 ± 0.0002 0.0841 ± 0.0018 
+
+0.75 0.0416 ± 0.0002 0.0891 ± 0.0014 0.90 0.0421 ± 0.0003 0.0914 ± 0.0013 
+
+> MIMIC
+
+0.25 0.3997 ± 0.0051 0.3091 ± 0.0037 0.50 0.4029 ± 0.0074 0.3116 ± 0.0041 0.75 0.3863 ± 0.0011 0.2873 ± 0.0033 
+
+0.90 0.3974 ± 0.0053 0.3078 ± 0.0036 
+
+Forecast horizon sensitivity. To evaluate the effect of the fore-cast horizon, we vary the upper bound on the number of future observation timestamps from 3 to 24 on MIMIC. For each of the five random seeds, we reuse the checkpoint saved for that seed across all settings without retraining. The average and maximum num-bers of effective queries under each setting are also summarized in Table 8. Since each timestamp may contain multiple valid variables, the number of effective queries can exceed the number of future timestamps. As the timestamp limit increases, QSDiff needs to jointly model a larger set of future query-value pairs and their temporal rela-tionships. Although MSE and CRPS increase by 25.55% and 13.51%, respectively, the same checkpoint remains applicable to query sets with up to 220 effective queries. This suggests that the query-based formulation provides flexibility in handling varying query cardinal-ities at inference time, while larger query sets introduce additional challenges for joint forecasting. 
+
+## 4.5 Efficiency Analysis 
+
+Computational cost. To evaluate computational efficiency, we compare the training time, inference time, parameter count, and Query-Structured Diffusion for Irregular Multivariate Time Series Forecasting KDD 2027, August 1–5, 2027, San Jose, CA, USA. 
+
+Table 8: Sensitivity to the forecast horizon on MIMIC with effective query counts. Lower is better.     
+
+> Future Timestamps Effective Queries QSDiff Average Maximum MSE CRPS
+
+3 10 .88 60 0.3863 ± 0.0011 0.2873 ± 0.0033 6 15 .44 93 0.4008 ± 0.0042 0.2898 ± 0.0057 12 20 .90 138 0.4346 ± 0.0049 0.3049 ± 0.0060 24 27 .12 220 0.4850 ± 0.0103 0.3261 ± 0.0072 TimeGrad CSDI LLapDiff QSDiff 0200 400 600 800        
+
+> Runtime (ms/step)
+> Training Time
+> 734.93 627.84 168.53 151.93
+> TimeGrad CSDI LLapDiff QSDiff 01000 2000 3000 4000 5000
+> Runtime (ms/step)
+> Inference Time
+> 2222.58 3575.69 5209.52 2587.81
+> TimeGrad CSDI LLapDiff QSDiff 0.0 0.1 0.2 0.3 0.4 0.5 0.6
+> Memory Usage (GB)
+> Training Memory
+> 0.23 0.52 0.23 0.10
+> 2.95 3.00 3.05 3.10
+> Model Parameters
+> 3.06
+> TimeGrad CSDI LLapDiff QSDiff 0.00 0.05 0.10 0.15
+> 0.17 0.10 0.09
+> 0.0 0.2 0.4 0.6 0.8 1.0 0.0 0.2 0.4 0.6 0.8 1.0
+> Parameter Count (M)
+
+Figure 4: Computational efficiency comparison of QSDiff and three representative diffusion-based baselines on USHCN. 
+
+peak training memory of different diffusion-based forecasting mod-els on USHCN, with the batch size fixed at 32. To isolate the com-putational overhead of QSDiff itself, we report the variant without external prior guidance in Figure 4. QSDiff has the lowest training time and the fewest parameters. Its inference time is lower than those of CSDI and LLapDiff and only slightly higher than that of TimeGrad. TimeGrad’s slight advantage mainly stems from its lighter per-step denoising and limited autore-gressive overhead under a short forecasting horizon. QSDiff directly models raw historical observations and future queries, reducing re-dundant representations from fixed grids, padding, and observation masks. Unlike latent-space methods, it also avoids additional target encoding and reconstruction. Together with its competitive peak training memory and forecasting performance, these results demon-strate that QSDiff achieves a favorable balance among forecasting accuracy, model size, and computational cost. 
+
+Query scalability. To further examine the computational scala-bility of QSDiff with larger query sets, we compare inference time and peak allocated memory under two query layouts on MIMIC: multi-query, which places multiple variable queries at each times-tamp, and single-query, which places one query at each timestamp. For both layouts, we vary the query set size 𝐾 from 64 to 2048 while keeping the historical observations fixed. Each setting uses 25 forecast samples and 20 reverse diffusion steps. Inference time is measured as the median of three runs. The reported inference 
+
+Table 9: Inference time and peak allocated memory under different query layouts on MIMIC. Lower is better.  
+
+> Query Set Size
+
+𝐾  
+
+> Multi-query Single-query Inference Time (s) Peak Mem. (MiB) Inference Time (s) Peak Mem. (MiB)
+
+64 1.7451 28 .83 1.5414 29 .28 128 1.5449 30 .49 1.5488 31 .41 256 1.5716 34 .65 1.5574 36 .60 512 1.5809 46 .34 1.5850 50 .75 1024 1.5895 86 .00 1.6076 97 .70 2048 2.1840 284 .93 2.1854 305 .00 
+
+time and peak allocated memory include the forward pass of the frozen prior. At each diffusion stage, kernel construction and Cholesky fac-torization have computational complexities of 𝑂 (𝑅𝐾 2) and 𝑂 (𝐾 3),respectively, while covariance storage scales as 𝑂 (𝐾 2), where 𝑅 de-notes the number of temporal scales. As shown in Table 9, memory usage increases with query set size, while inference time remains relatively stable across most tested settings. The two layouts exhibit comparable inference times, whereas the single-query layout gener-ally requires more memory, with the gap widening for larger query sets. This suggests that computational costs are influenced not only by the total number of queries but also by their distribution across timestamps and variables. 
+
+## 5 Conclusion 
+
+This paper addresses probabilistic forecasting for irregular multi-variate time series by proposing Query-Structured Diffusion (QS-Diff). QSDiff defines diffusion directly in the raw irregular future query-value space, avoiding fixed-grid construction and target la-tent compression while keeping generated samples aligned with future queries. Scale-Aware Continuous Noise constructs correlated perturbations from physical time gaps and adapts the correlation scale across diffusion stages, while Query-Subset Consistency Regu-larization aligns full-set and subset predictions at shared queries to reduce prediction discrepancies during joint generation. Extensive experiments on multiple public IMTS datasets demonstrate overall state-of-the-art performance in both deterministic and probabilistic forecasting, with ablation and efficiency analyses further validating the effectiveness and practicality of QSDiff. 
+
+## Acknowledgments 
+
+The research was partially supported by Anhui Provincial Sci-ence and Technology Innovation Program 202523o09050015 and 202523o09050019 and the China National Natural Science Founda-tion with No. 92567301 and 62132018. 
+
+## References    
+
+> [1] Marin Biloš, Kashif Rasul, Anderson Schneider, Yuriy Nevmyvaka, and Stephan Günnemann. 2023. Modeling temporal data as continuous functions with sto-chastic process diffusion. In International Conference on Machine Learning . PMLR, 2452–2470. [2] Marin Biloš, Johanna Sommer, Syama Sundar Rangapuram, Tim Januschowski, and Stephan Günnemann. 2021. Neural flows: Efficient alternative to neural ODEs. Advances in neural information processing systems 34 (2021), 21325–21337.
+
+KDD 2027, August 1–5, 2027, San Jose, CA, USA. Haokai Wang et al. 
+
+[3] Zhengping Che, Sanjay Purushotham, Kyunghyun Cho, David Sontag, and Yan Liu. 2018. Recurrent neural networks for multivariate time series with missing values. Scientific reports 8, 1 (2018), 6085. [4] Yuqi Chen, Kan Ren, Yansen Wang, Yuchen Fang, Weiwei Sun, and Dongsheng Li. 2023. Contiformer: Continuous-time transformer for irregular time series modeling. Advances in Neural Information Processing Systems (2023). [5] Edward De Brouwer, Jaak Simm, Adam Arany, and Yves Moreau. 2019. GRU-ODE-Bayes: Continuous modeling of sporadically-observed time series. Advances in neural information processing systems 32 (2019). [6] Tilmann Gneiting and Adrian E Raftery. 2007. Strictly proper scoring rules, prediction, and estimation. Journal of the American statistical Association 102, 477 (2007), 359–378. [7] Xizewen Han, Huangjie Zheng, and Mingyuan Zhou. 2022. Card: Classification and regression diffusion models. Advances in Neural Information Processing Systems 35 (2022), 18100–18115. [8] Jonathan Ho, Ajay Jain, and Pieter Abbeel. 2020. Denoising diffusion probabilistic models. Advances in neural information processing systems 33 (2020), 6840–6851. [9] Alistair EW Johnson, Tom J Pollard, Lu Shen, Li-wei H Lehman, Mengling Feng, Mohammad Ghassemi, Benjamin Moody, Peter Szolovits, Leo Anthony Celi, and Roger G Mark. 2016. MIMIC-III, a freely accessible critical care database. Scientific data 3, 1 (2016), 1–9. [10] Patrick Kidger, James Morrill, James Foster, and Terry Lyons. 2020. Neural controlled differential equations for irregular time series. Advances in neural information processing systems 33 (2020), 6696–6707. [11] Diederik P Kingma and Jimmy Ba. 2014. Adam: A method for stochastic opti-mization. arXiv preprint arXiv:1412.6980 (2014). [12] Marcel Kollovieh, Abdul Fatir Ansari, Michael Bohlke-Schneider, Jasper Zschieg-ner, Hao Wang, and Yuyang Bernie Wang. 2023. Predict, refine, synthesize: Self-guiding diffusion models for probabilistic time series forecasting. Advances in Neural Information Processing Systems 36 (2023), 28341–28364. [13] Boyuan Li, Zhen Liu, Yicheng Luo, and Qianli Ma. 2026. Learning Recursive Multi-Scale Representations for Irregular Multivariate Time Series Forecasting. In International Conference on Learning Representations .[14] Boyuan Li, Yicheng Luo, Zhen Liu, Junhao Zheng, Jianming Lv, and Qianli Ma. 2025. HyperIMTS: Hypergraph Neural Network for Irregular Multivariate Time Series Forecasting. In Forty-Second International Conference on Machine Learning .[15] Yuxin Li, Wenchao Chen, Xinyue Hu, Bo Chen, Baolin Sun, and Mingyuan Zhou. 2024. Transformer-Modulated Diffusion Models for Probabilistic Multivariate Time Series Forecasting. In The Twelfth International Conference on Learning Representations .[16] Bowei Liu, Zheng Lu, Yuhan Bian, Xinchen Zhang, Xingming Shui, Yuesheng Huang, Xuhuan Li, Zihao Liu, Yifan Yang, Jun Zhou, et al. 2026. VidForensics-M1: Meta-detection reinforcement learning with verifiable temporal grounding for ai-generated video forensics. arXiv preprint arXiv:2608.11201 (2026). [17] Bowei Liu, Xinchen Zhang, Xuhuan Li, Tianlin Zhang, Kaian Jiang, Jingwei Liu, Congyang Zhao, Yifei Qian, Junhong Liu, Zhiheng Li, et al. 2026. OmniVerifier-C1: Decomposed Graded Verifier for Rule-Governed Generative World Modeling. 
+
+arXiv preprint arXiv:2610.22355 (2026). [18] Xvyuan Liu, Xiangfei Qiu, Hanyin Cheng, Xingjian Wu, Chenjuan Guo, Bin Yang, and Jilin Hu. 2026. ASTGI: Adaptive Spatio-Temporal Graph Interactions for Irregular Multivariate Time Series Forecasting. In The Fourteenth International Conference on Learning Representations .[19] Xvyuan Liu, Xiangfei Qiu, Xingjian Wu, Zhengyu Li, Chenjuan Guo, Jilin Hu, and Bin Yang. 2026. Rethinking irregular time series forecasting: A simple yet effective baseline. In Proceedings of the AAAI Conference on Artificial Intelligence ,Vol. 40. 23873–23881. [20] Yong Liu, Tengge Hu, Haoran Zhang, Haixu Wu, Shiyu Wang, Lintao Ma, and Mingsheng Long. 2024. itransformer: Inverted transformers are effective for time series forecasting. In International conference on learning representations ,Vol. 2024. 11116–11140. [21] Yicheng Luo, Bowen Zhang, Zhen Liu, and Qianli Ma. 2025. Hi-patch: Hierarchical patch gnn for irregular multivariate time series. In Forty-second International Conference on Machine Learning .[22] James E Matheson and Robert L Winkler. 1976. Scoring rules for continuous probability distributions. Management science 22, 10 (1976), 1087–1096. [23] Matthew J Menne, Claude N Williams Jr, and Russell S Vose. 2015. Long-term daily and monthly climate records from stations across the contiguous United States (US Historical Climatology Network) . Technical Report. Environmental System Science Data Infrastructure for a Virtual Ecosystem; CDIAC. [24] Giangiacomo Mercatali, Andre Freitas, and Jie Chen. 2024. Graph neural flows for unveiling systemic interactions among irregularly sampled time series. Advances in Neural Information Processing Systems 37 (2024), 57183–57206. [25] Yuqi Nie, Nam H. Nguyen, Phanwadee Sinthong, and Jayant Kalagnanam. 2023. A Time Series is Worth 64 Words: Long-term Forecasting with Transformers. In 
+
+International Conference on Learning Representations .[26] Gabriel Peyré and Marco Cuturi. 2019. Computational optimal transport: With applications to data science . Now Foundations and Trends. [27] Kashif Rasul, Calvin Seward, Ingmar Schuster, and Roland Vollgraf. 2021. Au-toregressive denoising diffusion models for multivariate probabilistic time series forecasting. In International conference on machine learning . PMLR, 8857–8868. [28] Yulia Rubanova, Ricky TQ Chen, and David K Duvenaud. 2019. Latent ordinary differential equations for irregularly-sampled time series. Advances in neural information processing systems 32 (2019). [29] David Salinas, Michael Bohlke-Schneider, Laurent Callot, Roberto Medico, and Jan Gasthaus. 2019. High-dimensional multivariate forecasting with low-rank gaussian copula processes. Advances in neural information processing systems 32 (2019). [30] Mona Schirmer, Mazin Eltayeb, Stefan Lessmann, and Maja Rudolph. 2022. Mod-eling irregular time series with continuous recurrent units. In International con-ference on machine learning . PMLR, 19388–19405. [31] Lifeng Shen, Weiyu Chen, and James Kwok. 2024. Multi-resolution diffusion models for time series forecasting. In The Twelfth International Conference on Learning Representations .[32] Lifeng Shen and James Kwok. 2023. Non-autoregressive conditional diffusion models for time series prediction. In International Conference on Machine Learning .PMLR, 31016–31029. [33] Satya Narayan Shukla and Benjamin M Marlin. 2020. A survey on principles, models and methods for learning from irregularly sampled time series. arXiv preprint arXiv:2012.00168 (2020). [34] Satya Narayan Shukla and Benjamin M Marlin. 2021. Multi-time attention networks for irregularly sampled time series. arXiv preprint arXiv:2101.10318 
+
+(2021). [35] Ikaro Silva, George Moody, Daniel J Scott, Leo A Celi, and Roger G Mark. 2012. Predicting in-hospital mortality of icu patients: The physionet/computing in cardiology challenge 2012. In 2012 computing in cardiology . IEEE, 245–248. [36] Yusuke Tashiro, Jiaming Song, Yang Song, and Stefano Ermon. 2021. Csdi: Con-ditional score-based diffusion models for probabilistic time series imputation. 
+
+Advances in neural information processing systems 34 (2021), 24804–24816. [37] Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N Gomez, Łukasz Kaiser, and Illia Polosukhin. 2017. Attention is all you need. Advances in neural information processing systems 30 (2017). [38] Hao Wang, Zhiyu Wang, Yunlong Niu, Zhaoran Liu, Haozhe Li, Yilin Liao, Yuxin Huang, and Xinggao Liu. 2024. An Accurate and Interpretable Framework for Trustworthy Process Monitoring. IEEE Transactions on Artificial Intelligence 5, 5 (2024), 2241–2252. [39] Rujiao Wang, Tianzi Zang, Weiwei Yuan, Wenwen Zheng, and Tianyaojia Chen. 2025. A Survey on Irregular Time Series Analysis: Taxonomies, Methods and Future Directions. TechRxiv (2025). [40] Shiyu Wang, Haixu Wu, Xiaoming Shi, Tengge Hu, Huakun Luo, Lintao Ma, James Zhang, and Jun Zhou. 2024. Timemixer: Decomposable multiscale mixing for time series forecasting. In International conference on learning representations ,Vol. 2024. 38626–38652. [41] Vijaya Krishna Yalavarthi, Kiran Madhusudhanan, Randolf Scholz, Nourhan Ahmed, Johannes Burchert, Shayan Jawed, Stefan Born, and Lars Schmidt-Thieme. 2024. Grafiti: Graphs for forecasting irregularly sampled time series. In Proceed-ings of the AAAI Conference on Artificial Intelligence , Vol. 38. 16255–16263. [42] Vijaya Krishna Yalavarthi, Randolf Scholz, Stefan Born, and Lars Schmidt-Thieme. 2025. Probabilistic forecasting of irregularly sampled time series with missing values via conditional normalizing flows. In Proceedings of the AAAI Conference on Artificial Intelligence , Vol. 39. 21877–21885. [43] Vijaya Krishna Yalavarthi, Randolf Scholz, Christian Klötergens, Kiran Mad-husudhanan, Stefan Born, and Lars Schmidt-Thieme. 2026. Reliable Probabilistic Forecasting of Irregular Time Series through Marginalization-Consistent Flows. In The Fourteenth International Conference on Learning Representations .[44] Weiwei Ye, Zhuopeng Xu, and Ning Gui. 2025. Non-stationary Diffusion For Probabilistic Time Series Forecasting. In Forty-second International Conference on Machine Learning .[45] Zinuo You, Jin Zheng, and John Cartlidge. 2026. Latent Laplace Diffusion for Irregular Multivariate Time Series. In Forty-third International Conference on Machine Learning .[46] Xinyu Yuan and Yan Qiao. 2024. Diffusion-TS: Interpretable Diffusion for General Time Series Generation. In The Twelfth International Conference on Learning Representations .[47] Jiawen Zhang, Shun Zheng, Wei Cao, Jiang Bian, and Jia Li. 2023. Warpformer: A multi-scale modeling approach for irregular clinical time series. In Proceedings of the 29th ACM SIGKDD Conference on Knowledge Discovery and Data Mining .3273–3285. [48] Weijia Zhang, Chenlong Yin, Hao Liu, Xiaofang Zhou, and Hui Xiong. 2024. Irregular multivariate time series forecasting: A transformable patching graph neural networks approach. In Forty-first International Conference on Machine Learning .[49] Xinchen Zhang, Bowei Liu, Jiale Liu, Chufan Shi, Yizhen Zhang, Junhong Liu, Youliang Zhang, Zhiheng Li, Yujiu Yang, and Ling Yang. 2026. OmniVerifier-M1: Multimodal Meta-Verifier with Explicit Structured Recalibration. arXiv preprint arXiv:2605.28805 (2026). Query-Structured Diffusion for Irregular Multivariate Time Series Forecasting KDD 2027, August 1–5, 2027, San Jose, CA, USA.   
+
+> [50] Xiang Zhang, Marko Zeman, Theodoros Tsiligkaridis, and Marinka Zitnik. 2021. Graph-guided network for irregularly sampled multivariate time series. arXiv preprint arXiv:2110.05357 (2021).
+
+## A Low-Rank Query Residual Extension 
+
+The optional Low-Rank Query Residual adds cross-channel covari-ance to the base query covariance. Conditioned on Xobs and Q, 𝚽 Q
+
+is deterministic and shared across diffusion steps, whereas z𝑠 is independently sampled at each step and shared across queries. It is also independent of the base perturbation. Thus, the residual covariance is 
+
+𝚺 lr = Cov (𝝃 lr ,𝑠 ) = 𝚽 Q 𝚽 ⊤Q /𝑑. (26) The resulting step-wise covariance and perturbation are 
+
+𝚺 tot  
+
+> 𝑠
+
+= 𝚺 𝑠 + 𝜆 LR 𝜈 𝑠 𝚺 lr 
+
+1 + 𝜆 LR 𝜈 𝑠 
+
+, 𝝃 𝑠 ∼ N ( 0, 𝚺 tot  
+
+> 𝑠
+
+). (27) Setting 𝜆 LR = 0 recovers the base covariance. The accumulated covariance and perturbation follow 
+
+Vtot 0 = 0, Vtot  
+
+> 𝑠
+
+= 𝛼 𝑠 Vtot   
+
+> 𝑠 −1
+
++ 𝛽 𝑠 𝚺 tot  
+
+> 𝑠
+
+, (28) 
+
+𝝐 𝑠 ∼ N ( 0, Vtot  
+
+> 𝑠
+
+). (29) All forward and reverse expressions in the main text remain valid after the substitutions 
+
+𝚺 𝑠 ← 𝚺 tot  
+
+> 𝑠
+
+, V𝑠 ← Vtot  
+
+> 𝑠
+
+. (30) In particular, the posterior parameters use the composite covari-ances, and inference starts from 
+
+y𝑆 ∼ N ( 𝝁 Q, Vtot  
+
+> 𝑆
+
+). (31) 
+
+## B Training and Inference Algorithms 
+
+The algorithms use the base covariances 𝚺 𝑠 and V𝑠 . When Low-Rank Query Residual is enabled, these are replaced by their composite forms in Appendix A. 
+
+Algorithm 1: Training process of QSDiff. 
+
+Input: Hobs , HQ, Q, y0, 𝝁 Q, 𝑆, 𝜋 Q
+
+Output: Optimized denoising network 𝑓 𝜃 . 
+
+> 1
+
+repeat  
+
+> 2
+
+Sample 𝑠 ∼ Uniform (1, . . . , 𝑆 ); construct {𝚺 𝑟 }𝑠 𝑟 =1 and V𝑠 
+
+using Eqs. (8) and (13); sample 𝝐 𝑠 ∼ N ( 0, V𝑠 ) and obtain y𝑠 from Eq. (14);  
+
+> 3
+
+Compute the full-query prediction using Eq. (15); sample a non-empty Bernoulli mask and construct the subset inputs and prediction using Eqs. (16)–(17);  
+
+> 4
+
+Compute L = Ldiff + 𝜆 cons Lcons using Eqs. (23) and (18), then update 𝜃 ; 
+
+> 5
+
+until convergence ;
+
+## C Dataset Details 
+
+Table 10 summarizes the four datasets. MIMIC and PhysioNet’12 contain sparse, asynchronous ICU measurements from the first 48 hours of stays [9, 35]. HumanActivity records wearable motion measurements from five participants using sensors at the ankle, belt, and chest [28]. USHCN provides long-term station-level climate observations; we use the four-year subset from 1996 to 2000 [23]. 
+
+Algorithm 2: Inference process of QSDiff. 
+
+Input: Hobs , HQ, Q, 𝝁 Q, 𝑆, 𝑓 𝜃 
+
+Output: Forecast ˆ y0,Q . 
+
+> 1
+
+Construct {𝚺 𝑠 }𝑆 𝑠 =1 and V𝑆 using Eqs. (8) and (13); initialize 
+
+y𝑆 ∼ N ( 𝝁 Q, V𝑆 ); 
+
+> 2
+
+for 𝑠 = 𝑆 to 1 do  
+
+> 3
+
+Predict ˆ y(𝑠 ) 
+
+> 0,Q
+
+using Eq. (15); compute the posterior parameters and reverse mean using Eqs. (21)–(22);  
+
+> 4
+
+Sample 𝝎 𝑠 ∼ N ( 0,˜︁ V𝑠 ) if 𝑠 > 1, otherwise set 𝝎 𝑠 = 0; set 
+
+y𝑠 −1 =˜︁ 𝝁 𝜃,𝑠 + 𝝎 𝑠 ; 
+
+> 5
+
+end for  
+
+> 6
+
+return ˆy(1) 
+
+> 0,Q
+
+;
+
+Table 10: Dataset statistics.                          
+
+> Dataset Domain #Seq. #Var. Max Len. Avg Obs. MIMIC Healthcare 21,250 96 96 144.6 PhysioNet’12 Healthcare 11,981 36 47 308.6 HumanActivity Biomechanics 1,359 12 131 362.2 USHCN Climate 1,114 5337 313.5
+
+## D Experimental Details D.1 Metrics 
+
+For 𝐾 valid queries, let 𝑦 0,𝑗 and ˆ 𝑦 0,𝑗 denote the target and point prediction. We use MSE and MAE for point forecasting, and CRPS, CRPS sum , ES, and QICE for probabilistic evaluation; lower values are better. MSE and MAE are MSE = 1
+
+𝐾 
+
+> 𝐾
+
+∑︁ 
+
+> 𝑗 =1
+
+( ˆ𝑦 0,𝑗 − 𝑦 0,𝑗 )2, MAE = 1
+
+𝐾 
+
+> 𝐾
+
+∑︁ 
+
+> 𝑗 =1
+
+| ˆ𝑦 0,𝑗 − 𝑦 0,𝑗 |. (32) CRPS [22] compares the predictive CDF 𝐹 𝑗 with the observation and is approximated from 𝑁 = 25 samples using the empirical CDF ˆ︁ 
+
+𝐹 𝑗 :CRPS (𝐹 𝑗 , 𝑦 0,𝑗 ) =
+
+∫
+
+> R
+
+(𝐹 𝑗 (𝑧 ) − 1{𝑦 0,𝑗 ≤ 𝑧 }) 2 d𝑧, ˆ︁ 
+
+𝐹 𝑗 (𝑧 ) = 1
+
+𝑁 
+
+> 𝑁
+
+∑︁ 
+
+> 𝑛 =1
+
+1{ ˆ𝑦 (𝑛 ) 
+
+> 0,𝑗
+
+≤ 𝑧 }.
+
+(33) For CRPS sum , let TQ be the distinct query timestamps and I𝑡 = { 𝑗 :
+
+𝑡 𝑞 𝑗 = 𝑡 }. Define ˆ 𝑧 (𝑛 ) 
+
+> 𝑡
+
+=∑︁ 𝑗 ∈ I 𝑡 ˆ𝑦 (𝑛 ) 
+
+> 0,𝑗
+
+and 𝑧 𝑡 =∑︁ 𝑗 ∈ I 𝑡 𝑦 0,𝑗 ; then CRPS sum = 1
+
+|T Q |∑︁ 𝑡 ∈ T Q
+
+CRPS (𝐹 sum ,𝑡 , 𝑧 𝑡 ), (34) where 𝐹 sum ,𝑡 denotes the empirical CDF constructed from { ˆ𝑧 (𝑛 ) 
+
+> 𝑡
+
+}𝑁 𝑛 =1.The Energy Score [6] evaluates the joint distribution: ES = 1
+
+𝑁 
+
+> 𝑁
+
+∑︁ 
+
+> 𝑛 =1
+
+∥ ˆy(𝑛 ) 
+
+> 0
+
+− y0 ∥2 − 12𝑁 2
+
+> 𝑁
+
+∑︁ 
+
+> 𝑛 =1
+> 𝑁
+
+∑︁ 
+
+> 𝑚 =1
+
+∥ ˆy(𝑛 ) 
+
+> 0
+
+− ˆy(𝑚 ) 
+
+> 0
+
+∥2. (35) QICE [7] measures marginal calibration using 𝑀 equal-probability intervals. Let ˆ︁ 𝑄 𝑗 (𝜏 ) be the empirical quantile; the interval coverage KDD 2027, August 1–5, 2027, San Jose, CA, USA. Haokai Wang et al. 
+
+Table 11: Sensitivity to the deterministic prior on MIMIC. “-” indicates that point forecasting models do not provide probabilistic forecasts. Lower is better.                                       
+
+> Model MSE CRPS
+> APN 0.4483 ±0.0006 −
+> APN + QSDiff 0.4419 ±0.0005 0.3239 ±0.0009
+> GraFITi 0.4092 ±0.0118 −
+> GraFITi + QSDiff 0.3958 ±0.0054 0.3224 ±0.0015
+> HyperIMTS 0.3900 ±0.0032 −
+> HyperIMTS + QSDiff 0.3863 ±0.0011 0.2873 ±0.0033
+> QSDiff w/o prior 0.4324 ±0.0101 0.3118 ±0.0021
+
+𝑟 𝑚 and QICE are 
+
+𝑟 𝑚 = 1
+
+𝐾 
+
+> 𝐾
+
+∑︁ 
+
+> 𝑗 =1
+
+1{︃ˆ︁ 𝑄 𝑗 (︃ 𝑚 − 1
+
+𝑀 )︃ ≤ 𝑦 0,𝑗 <ˆ︁ 𝑄 𝑗 (︂ 𝑚 𝑀 )︂}︃ ,
+
+QICE = 1
+
+𝑀 
+
+> 𝑀
+
+∑︁ 
+
+> 𝑚 =1
+
+𝑟 𝑚 − 1
+
+𝑀 .
+
+(36) 
+
+## D.2 Implementation Details 
+
+All experiments use an NVIDIA GeForce RTX 4090 24GB GPU and identical data splits, observation windows, forecasting windows, and target locations. Regular-input methods use a unified grid with observation masks; irregular-input methods receive the original timestamps, values, and variable identities. For MIMIC and Phy-sioNet’12, the first 36 hours form the history and the next three observation timestamps within the subsequent 12 hours are pre-dicted (72 half-hour intervals and 36 hourly intervals, respectively). HumanActivity uses 3000-ms history and a 300-ms forecast win-dow. USHCN uses the first three years as history and predicts the next three timestamps in the fourth year. All models use Adam [11] for at most 200 epochs with early-stopping patience 10. Learning rates for HumanActivity, MIMIC, PhysioNet’12, and USHCN are 3 × 10 −4, 7 × 10 −4, 10 −3, and 10 −3,with batch sizes 2, 16, 32, and 32. QSDiff uses two encoder layers, one decoder layer, four attention heads, dropout 0.1, and 𝑑 model /𝑑 ff 
+
+of 32/128, 64/256, 64/256, and 32/128. We set 𝑅 = 3, (𝜌 min , 𝜌 max ) =
+
+(0.03 , 0.30 ), and 𝜆 cons = 0.10; when enabled, the Low-Rank Query Residual uses 𝜆 LR = 0.10 and 𝑑 = 8. Each experiment uses five ran-dom seeds. HyperIMTS-Gaussian uses the same frozen HyperIMTS checkpoint as QSDiff, adds no trainable parameters, and samples independently around its predictions using validation-set variable-wise residual variances. 
+
+## E Additional Experiments and Analyses E.1 Sensitivity to the Deterministic Prior 
+
+Table 11 varies the query-wise prior while keeping the diffusion architecture, structured noise, and training protocol unchanged. Compared with their deterministic counterparts, the APN-, GraFITi-, and HyperIMTS-based variants reduce MSE by 1.43%, 3.27%, and 0.95%, respectively. Compared with the no-prior variant, the APN-based variant yields higher MSE and CRPS, while the GraFITi-based variant achieves lower MSE but higher CRPS. In contrast, the HyperIMTS-based variant achieves lower values on both metrics, 
+
+Table 12: Sensitivity to the number of forecast samples. Lower is better.                                                                            
+
+> Dataset Samples CRPS CRPS sum
+> HumanActivity
+> 25 0.0841 ±0.0018 0.1680 ±0.0008
+> 50 0.0840 ±0.0014 0.1678 ±0.0004
+> 100 0.0840 ±0.0008 0.1677 ±0.0002
+> MIMIC
+> 25 0.2873 ±0.0033 0.7983 ±0.0086
+> 50 0.2822 ±0.0068 0.7805 ±0.0120
+> 100 0.2801 ±0.0073 0.7758 ±0.0134
+> PhysioNet’12
+> 25 0.2676 ±0.0014 1.0765 ±0.0340
+> 50 0.2672 ±0.0016 1.0725 ±0.0304
+> 100 0.2671 ±0.0013 1.0700 ±0.0331
+> USHCN
+> 25 0.1797 ±0.0034 0.1913 ±0.0038
+> 50 0.1784 ±0.0014 0.1904 ±0.0016
+> 100 0.1753 ±0.0016 0.1874 ±0.0019
+
+Table 13: Dataset-wise analysis of the Low-Rank Query Resid-ual. Mean |𝑟 | denotes the training-set mean absolute cross-channel correlation; bold indicates the selected configura-tion. Lower is better.                                                              
+
+> Dataset Mean |r|Setting MSE CRPS HumanActivity 0.1710 w/o Low-Rank 0.0416 ±0.0001 0.0930 ±0.0021
+> w/ Low-Rank 0.0412 ±0.0002 0.0841 ±0.0018
+> MIMIC 0.0820 w/o Low-Rank 0.3863 ±0.0011 0.2873 ±0.0033
+> w/ Low-Rank 0.3954 ±0.0101 0.3013 ±0.0072
+> PhysioNet’12 0.0830 w/o Low-Rank 0.2995 ±0.0003 0.2676 ±0.0014
+> w/ Low-Rank 0.2999 ±0.0004 0.2759 ±0.0011
+> USHCN 0.3040 w/o Low-Rank 0.1819 ±0.0135 0.1884 ±0.0104
+> w/ Low-Rank 0.1711 ±0.0062 0.1797 ±0.0034
+
+with reductions of 10.66% in MSE and 7.86% in CRPS. These results suggest that the effect of prior guidance depends on the quality of the underlying deterministic forecaster, with HyperIMTS providing the most favorable overall results. 
+
+## E.2 Sensitivity to the Number of Forecast Samples 
+
+Table 12 examines how the number of forecast samples affects probabilistic performance. Increasing the sample count from 25 to 100 generally reduces CRPS and CRPS sum , with clearer gains on MIMIC and USHCN and marginal changes on HumanActivity and PhysioNet’12. Overall, the benefits vary across datasets, while 25 samples offer a reasonable trade-off between evaluation reliability and inference cost. 
+
+## E.3 Analysis of the Low-Rank Query Residual 
+
+Table 13 examines the dataset-wise use of the Low-Rank Query Residual, enabled when training-set mean absolute cross-channel correlation is at least 0.15. The attention-based denoising network already models query interactions, while this component adds ex-plicit shared cross-channel covariance. It is enabled for Human-Activity and USHCN, where it improves both MSE and CRPS. In MIMIC and PhysioNet’12, correlations are weaker and enabling it increases CRPS without consistent MSE gains. These results support using Low-Rank as an optional rather than universal component.

@@ -1,0 +1,982 @@
+Title: Channel-Partitioned Neural Models for Irregular Multivariate Time Series Prediction
+
+URL Source: https://arxiv.org/pdf/2612.26980v1
+
+Published Time: Thu, 17 Dec 2026 04:03:56 GMT
+
+Number of Pages: 17
+
+Markdown Content:
+# Channel-Partitioned Neural Models for Irregular Multivariate Time Series Prediction 
+
+Ankitkumar Joshi, Milos Hauskrecht 
+
+Department of Computer Science, University of Pittsburgh Pittsburgh, PA 15260, USA {ahjoshi, milos}@pitt.edu 
+
+Abstract 
+
+Forecasting irregularly sampled multivariate time series (ISMTS) is challenging because observations are asyn-chronous and sparse, and individual time series (channels) may exhibit complex temporal dynamics and interaction pat-terns. Hence learning accurate prediction models defined upon high dimensional ISMTS may in general require large sample sizes. This creates a fundamental challenge: how can ISMTS prediction models be learned reliably when the sample size is limited? We study this question by exploring structured ISMTS representations that explicitly model channel-specific dynamics and their interactions. Accordingly, we divide exist-ing ISMTS prediction models into channel-shared (CS) and channel-partitioned (CP) representations and show that CP models tend to outperform CS models across multiple bench-mark datasets. To show the benefits of channel partitioning, we convert four existing CS models into their CP variants. These CP variants compare favorably to their CS counter-parts, showing their sample efficiency benefits. They are also close to or better than existing state-of-the-art CP models. We explore two versions of CP models: CPI and CPNI that re-fer to models with and without cross-channel interactions. We show the CPI models improve the MSE only by 8% on average across our clinical benchmarks, indicating that cross-channel information remains useful but its impact is modest compared to CPNI models for these benchmarks. Because cross-channel interactions scale quadratically with the number of channels in CPI models, learning them all from limited data is costly. We therefore introduce a lagged cross-correlation heuristic that ranks interactions and selects a reliable subset of channel pairs using the training data, reducing interaction complexity and further improving CPI performance on high-dimensional, sparse data. 
+
+Introduction 
+
+Irregularly sampled multivariate time series (ISMTS) arise in many real-world data-acquisition settings where observa-tions are recorded at non-uniform times and different ob-servation sequences that form multivariate time series (also called channels) are not necessarily observed simultaneously. The observation sequences often correspond to distinct un-derlying processes operating at different temporal scales and with different measurement characteristics. For example pa-tient’s physiological signals such as heart rate and arterial 
+
+Copyright © 2027, Association for the Advancement of Artificial Intelligence (www.aaai.org). All rights reserved. 
+
+Figure 1: Comparing Unrestricted and Channel-Partitioned GRU models on five ISMTS benchmarks. blood pressure may change in minutes, whereas laboratory measurements like hemoglobin or creatinine typically evolve over much longer time horizons. In addition, channels are of-ten sampled at substantially different rates, ranging from con-tinuously monitored vital signs to intermittently ordered lab-oratory tests, and may originate from heterogeneous sensors or clinical systems with different noise levels, latencies, cali-bration errors, and failure modes. Despite this heterogeneity, meaningful cross-channel temporal dependencies may exist. For instance, heart rate may increase when blood pressure is low, or when the body temperature is high. Capturing such patterns requires models to jointly reason about irregular tim-ing, uneven sampling density, and cross-channel interactions. However, in practice, available multivariate trajectories are often limited in length and number, making it challenging to reliably learn these complex dependencies. All of the above create a fundamental sample-efficiency challenge for ISMTS models, motivating the need for representations and archi-tectures that can generalize effectively from limited data. The focus of this work is on the development and explo-ration of structured channel-partitioned representations with the aim of improving sample efficiency of ISMTS predictive model learning especially in cases where the number of sam-ples is limited. The channel partitioned representation refers to ISMTS representations that build upon explicit representa-tions of individual (univariate) time series. These individual representations may or may not be later combined to im-prove the predictions. The structural assumptions embedded in models we aim to learn often provide natural mechanism for controlling their complexity and learning efficiency. To arXiv:2612.26980v1 [cs.LG] 16 Dec 2026 illustrate this in context of ISMTS and channel partition-ing, we have conducted a comparison between a GRU model (Chung et al. 2014) adapted for ISMTS prediction and a parameter-matched, channel-partitioned variant that does not permit cross-channel interactions (referred to as CPNI-GRU later in the paper). We evaluate both models under identi-cal training settings on five widely used ISMTS benchmark datasets. The results show channel-independent version of the model CPNI-GRU improves both MSE and MAE across all benchmarks, reducing MSE by up to 58.0% and MAE by up to 42.8% respectively. These consistent gains suggest that the sample size of five ISMTS benchmark datasets is in-sufficient to properly estimate parameters of the unrestricted prediction model and that additional structural restrictions placed on the model can outperform it. These observations motivate the focus of our work: understanding how channel-partitioned ISMTS representations and their extensions may shape the sample efficiency of ISMTS prediction models. We review the existing methods in more detail in the re-lated work section and divide them into models based on channel-shared (CS) and channel-partitioned (CP) represen-tations. In the experiment section, we show that CP mod-els tend to outperform CS models on multiple real-world ISMTS benchmarks. The channel partitioning principle may be applied also to the development of new sample efficient predictive models. To demonstrate this, we take four exist-ing channel-shared temporal models: GRU, GRUwE, Cou-plingFlow and mTAND, and show how one can convert their temporal representations to channel partitioned models, and then show how one can incorporate channel interactions into these models. Finally, since the number of all possible cross-channel interactions is quadratic in the number of channels, we show how one can further restrict interactions to a smaller subset. Through comprehensive experiments we show that all these steps can improve the quality of the new predictive models when compared to their channel-shared versions. Primary contributions of our work are: 
+
+• We formalize channel representation as a model-design axis in ISMTS models, introducing Channel-Shared (CS), Channel-Partitioned with No Interactions (CPNI), and Channel-Partitioned with Interactions (CPI) classes. 
+
+• Our benchmarks show that the strongest ISMTS models use CPI representations. Stricter CPNI models consis-tently outperform CS equivalents: for five benchmarks and four temporal modeling mechanisms, every parameter-matched CPNI variant reduces both MSE and MAE and is more sample-efficient, often matching or exceeding CS performance using only a fraction of the training data. 
+
+• To quantify the benefit of cross-channel information for CPI models, we introduce a channel-shuffling probe that preserves each channel’s observation sequence while re-moving its alignment with other channels. Briefly, by re-training the CPI model on shuffled data and comparing it to the model trained on the original (aligned) data we can measure the benefit of channel interactions. Apply-ing the approach across our benchmark data, we observe cross-channel modeling improvements of 8% on average. This shows the cross-channel information is useful but of modest benefit compared to CPNI models across our benchmark data. 
+
+• We introduce Channel-Partitioned with Selective Interac-tions (CPSI), that relies on lagged cross-correlation heuris-tic to restrict cross-channel interactions to a subset of channel pairs, reducing interaction complexity and con-sistently improving representative CPI models on high-dimensional, sparse data. 
+
+Related Work 
+
+Existing Approaches by Temporal Representation. Mul-tivariate irregular time series prediction has been studied through several architectural paradigms, including recurrent models (Che et al. 2018; Joshi and Hauskrecht 2026b) that use temporal decay mechanisms to account for elapsed time between observations and prediction points; neural differen-tial equation models (Schirmer et al. 2022; Rubanova, Chen, and Duvenaud 2019; Kidger et al. 2020; De Brouwer et al. 2019); attention- and Transformer-based models (Shukla and Marlin 2021; Zuo et al. 2020; Zhang et al. 2020; Liu, Cao, and Chen 2025; Joshi and Hauskrecht 2026a); patching-based models (Liu et al. 2026; Zhang et al. 2024); multi-scale and frequency-domain models (Li et al. 2026; Qiu et al. 2026); and graph neural network models (Zhang et al. 2022; Yalavarthi et al. 2024; Li et al. 2025; Zhang et al. 2024). While designing expressive mechanisms for temporal dy-namics is important, this perspective does not fully capture how models organize information across channels. In partic-ular, models with similar temporal representations may make different choices about channel structure: APN (Liu et al. 2026) and t-PatchGNN (Zhang et al. 2024) both use patch-based temporal representations, but APN builds channel-specific summaries independently, whereas t-PatchGNN ap-plies graph message passing across channels and temporal patches, illustrating that temporal representation alone pro-vides a limited view of a model’s design choices. 
+
+Channel-Interaction Strategies. TimeCHEAT (Liu, Cao, and Chen 2025) characterizes channel modeling in ISMTS by distinguishing channel-independent, channel-dependent, and channel-harmony strategies. However, this perspective does not explicitly distinguish how predictive representa-tions are organized across channels, thereby grouping to-gether models that compress all channel histories into a shared latent state and models that preserve channel-specific representations while permitting cross-channel interaction. For example, GRUwE (Joshi and Hauskrecht 2026b) and HyperIMTS (Li et al. 2025) are both channel-dependent under this framework, yet GRUwE predicts from a single shared latent state, whereas HyperIMTS maintains distinct channel-specific representations connected through inter-channel message passing. Our proposed channel representa-tion classes separate this missing representational axis: it first distinguishes channel-shared from channel-partitioned mod-els and further separates channel-partitioned models based on if they permit cross-channel interactions. Considering channel representation as a distinct model-design aspect en-ables controlled comparisons of how information is shared across channels while holding their temporal modeling fixed. Class Representative Neural ISMTS Models CS GRU (Chung et al. 2014), LSTM (Hochreiter and Schmidhuber 1997), GRU-D (Che et al. 2018), GRUwE (Joshi and Hauskrecht 2026b), Latent ODE (Rubanova, Chen, and Duvenaud 2019), GRU-ODE-Bayes (De Brouwer et al. 2019), CRU (Schirmer et al. 2022), Neural CDE (Kidger et al. 2020), mTAND (Shukla and Marlin 2021), SeFT (Horn et al. 2020), and CouplingFlow (Biloš et al. 2021).   
+
+> CPNI APN (Liu et al. 2026).
+> CPI PrimeNet (Chowdhury et al. 2023), GNeuralFlows (Mercatali, Freitas, and Chen 2024), Warpformer (Zhang et al. 2023), Raindrop (Zhang et al. 2022), GraFITi (Yalavarthi et al. 2024), t-PatchGNN (Zhang et al. 2024), HyperIMTS (Li et al. 2025), ReIMTS (Li et al. 2026), TFMixer (Qiu et al. 2026), CVTA (Joshi and Hauskrecht 2026a), and TimeCHEAT (Liu, Cao, and Chen 2025).
+
+Table 1: Representative neural ISMTS models organized by the proposed channel representation classes. 
+
+ISMTS Channel Representation Classes 
+
+To formalize channel representation as a distinct model-design axis, we categorize existing neural ISMTS models by the functional dependence between each channel’s pre-diction and the channel representations: 
+
+Figure 2: Relationship be-tween channel representation classes. CS and CP are disjoint; CPNI and CPI are disjoint subclasses of CP. 
+
+• Channel-Shared (CS): prediction for channel c depends on a shared latent representation built from the histories of all channels, without 
+
+maintaining a distinct channel-specific latent representation. 
+
+• Channel-Partitioned with No Interactions (CPNI): prediction for channel c depends on a channel-specific representation built only from the past observations of channel c.
+
+• Channel-Partitioned with Interactions (CPI): prediction for channel c depends on a channel-specific latent representation, while also permitting cross-channel interactions. Mapping representative models onto the proposed channel representation classes in Table 1, shows that existing ISMTS models largely concentrate in two model designs: they ei-ther collapse all channels into a shared latent state (CS) or maintain channel-specific representations and permit inter-actions (CPI). Interestingly, among the surveyed methods, APN is the only model in the interaction-free CPNI class. Figure 2 summarizes the relationships between the channel representation classes. 
+
+Problem Setup 
+
+In this work, we consider ISMTS prediction problem for C > 
+
+1 distinct channels. For each sample, the observed history                            
+
+> Method Continuous-Time State Evolution Temporal Dynamics GRU h(t) = hi−1Constant
+> GRUwE h(t) = hi−1⊙γ(t−ti−1)Monotonic
+> CouplingFlow h(t) = hi−1+∫︁ t−ti−10fθ(h(τ), τ )dτ Non-monotonic
+> mTAND h(t) = ∑︁ jα(t, τ j)vjNon-monotonic
+
+Table 2: Representative Channel-Shared (CS) models span-ning a spectrum of between-observation temporal dynamics. is represented as a collection of channel-specific irregular sequences: 
+
+X = {X c}Cc=1 , Xc = {(tic, x ic)}Lc
+
+> i=1
+
+,
+
+where, tic ∈ R≥0 denotes the timestamp of the i-th observa-tion for channel c, xic ∈ R is the corresponding value, and Lc
+
+is the number of observations available for that channel. The timestamps are irregular and asynchronous: different chan-nels may have different numbers of observations, and ob-servations across channels need not occur at the same time. Given the observed history X , the goal is to predict values at a set of future time points {tjc}Tc 
+
+> j=1
+
+for all channels with valid targets, where each query time occurs after the last observed timestamp for that channel, i.e., tjc > t Lc 
+
+> c
+
+, ∀j ∈ { 1, . . . , T c}.The corresponding target values are: 
+
+Y = {Y c}Cc=1 , Yc = {(tjc, y jc )}Tc
+
+> j=1
+
+.
+
+A prediction model fθ maps the irregular history and query set to predicted values and is trained using a supervised objective such as: 
+
+ˆyjc = fθ (X , t jc), L(θ) = 1∑︁  
+
+> Cc=1
+
+TcC∑︂ 
+
+> c=1
+> Tc
+
+∑︂ 
+
+> j=1
+
+ℓ(ˆ yjc , y jc ),
+
+where ℓ is typically squared-error loss. We report and compare prediction performance using mean squared error (MSE) and mean absolute error (MAE) at the predicted time points tjc.
+
+Channel-Partitioned Neural Models 
+
+To isolate the effect of channel representation while keeping the temporal modeling mechanism fixed, we convert a rep-resentative set of CS models into CPNI variants. As summa-rized in Table 2, these CS models span increasingly expres-sive assumptions about continuous-time dynamics between observations: GRU assumes constant dynamics between ob-servations, GRUwE introduces monotonic temporal decay, CouplingFlow uses learned continuous-time state evolution, and mTAND uses attention-based temporal representations to capture flexible dependencies across irregular observation times. We describe the construction of CPNI models next. 
+
+CPNI-GRU. We define CPNI-GRU by replacing the joint latent state with channel-specific state hc. For channel c,the state is constant between observations and updated only when that channel is observed: 
+
+h i− 
+
+> c
+
+= h i−1 
+
+> c
+
+, ˜h ic = GRU c(︁ h i− 
+
+> c
+
+, x ic)︁ ,
+
+h ic ={︃ ˜h ic , m ic = 1 ,
+
+h i− 
+
+> c
+
+, m ic = 0 , ˆy jc = gc(︁ h j−
+
+> c
+
+)︁ .Figure 3: Illustration of the channel-partitioning transforma-tion applied to GRUwE model. For GRUwE, a shared recur-rent state is replaced with independently updated channel-specific hidden states. Here, x ic , m ic ∈ { 0, 1}, and h i− 
+
+> c
+
+∈ RD denote, respectively, the value of channel c, its observation indicator mask, and its latent state immediately before time step i. At future predic-tion step j, the channel-specific prediction head gc maps the query state h j− 
+
+> c
+
+to the forecast ˆy jc . Because neither GRU c
+
+nor gc receives observations or interact with states from any other channels, each forecast depends exclusively on chan-nel c’s observed history, enforcing the CPNI constraint by construction. 
+
+CPNI-GRUwE. GRUwE extends GRU by applying learn-able elapsed-time dynamics between observations. As shown in Figure 3, we obtain CPNI-GRUwE by replacing the shared latent state with channel-specific states hc, while preserving the GRUwE update independently within each channel: 
+
+h i− 
+
+> c
+
+= h i−1 
+
+> c
+
+⊙ γc(︁ ti − ti−1)︁ ,
+
+˜h ic = GRUwE c(︁ h i− 
+
+> c
+
+, x ic , m ic)︁ ,
+
+h ic ={︃ ˜h ic , m ic = 1 ,
+
+h i− 
+
+> c
+
+, m ic = 0 , ˆy jc = gc(︁ h j−
+
+> c
+
+)︁ .
+
+Here, γc learns the channel-specific exponential decay, while 
+
+GRUwE c performs the corresponding observation-triggered state reset. Because its states, dynamics, updates, and predic-tion heads are all channel-specific and do not permit infor-mation exchange between channel states, it belongs to the CPNI class. 
+
+CPNI-CouplingFlow. Extending GRU observation model to more expressive inter-observation dynamics, affine coupling flows capture flexible, non-monotonic temporal behavior. In CPNI-CouplingFlow, each channel has its own affine cou-pling flow, GRU update, and prediction head. For the i-th observation of channel c, the hidden state is first evolved by the channel’s coupling flow and then updated by its GRU: 
+
+h i− 
+
+> c
+
+= CouplingFlow c(︁ hi−1 
+
+> c
+
+, t ic − ti−1
+
+> c
+
+)︁ ,
+
+˜h ic = GRU c(︁ h i− 
+
+> c
+
+, x ic)︁ ,
+
+h ic ={︃ ˜h ic , m ic = 1 ,
+
+h i− 
+
+> c
+
+, m ic = 0 , ˆy jc = gc(︁ h j−
+
+> c
+
+)︁ .
+
+This is a CPNI model because each prediction is computed exclusively from the corresponding channel’s observed his-tory, with no cross-channel information mixing. 
+
+Figure 4: Illustration of channel partitioning in mTAND. mTAND constructs shared reference-time representations and decodes them jointly, whereas CPNI-mTAND learns channel-specific reference-time representations with an in-dependent decoder for each channel. 
+
+CPNI-mTAND. mTAND is a variational autoencoder with an encoder–decoder architecture: an encoder maps irregu-lar observations to a distribution over latent trajectories on a reference time points {rq }Rq=1 , and a decoder generates forecast values at query time points. As illustrated in Fig-ure 4, CPNI-mTAND factorizes this pipeline by channel, using an independent encoder, sampled latent trajectory, and a decoder for each channel: (︁ 
+
+μc, log σ2
+
+> c
+
+)︁ = Encoder c(︁ Xc, {rq }Rq=1 )︁ ,
+
+hc = μc + σc ⊙ ϵc, ϵc ∼ N (0 , I ),
+
+ˆy jc = Decoder c(︁ hc, t jc)︁ .
+
+Because these operations are performed independently for each channel and channel representations do not interact, every forecast depends exclusively on the corresponding channel’s observed history, thereby satisfying the CPNI con-straint. 
+
+Channel-Partitioned with Interaction 
+
+To obtain Channel-Partitioned with Interactions (CPI) we augment each CPNI model with a latent interaction layer. The CPNI models first processes each channel history Xc
+
+independently, producing channel-specific states h ic at valid observations and query states h j− 
+
+> c
+
+at future query times tjc.We collect these channel–time representations as: 
+
+H = {h ic : m ic = 1 }c,i ∪ { h j− 
+
+> c
+
+}c,j ,
+
+¯H = ReLU( H + MHA( H; M)) , ˆy jc = gc(︁ ¯h j−
+
+> c
+
+)︁ .
+
+where, M masks invalid tokens (i.e., {hic : mic = 0 }) that determines which channel pairs may interact and MHA de-notes standard multi-head attention operation. By default, CPI permits dense interactions between every pair of valid channel–time representations. In summary, latent represen-tation hj− 
+
+> c
+
+are constructed only from channel-specific obser-vations and ¯hj− 
+
+> c
+
+that is used to drive downstream prediction, incorporates cross-channel interactions. In our experiments, we implement CPI counterparts for the following CPNI mod-els: GRU, GRUwE and CouplingFlow along with GraFITi. 1
+
+> 1GraFITi is a CPI model but, it restricts cross-channel interac-tions to channel nodes with simultaneous observations.
+
+Channel-Partitioned with Selective Interactions 
+
+Our prediction benchmark and channel-shuffling probe confirm that CPI models benefit from modeling cross-channel interactions. However, when data are limited, high-dimensional, and sparse, permitting all C(C −1) directed in-teractions may introduce spurious cross-channel dependen-cies. Using Channel-Partitioned with Selective Interactions (CPSI) models, we analyze if reducing the cross-channel interaction complexity in CPI models improves the general-ization. Concretely, CPSI models operate in two phases: (i) extracting a binary interaction mask A ∈ { 0, 1}C×C that en-codes the selected channel pairs from the training sequences, and (ii) imposing the mask during cross-channel attention operation(s) in the CPI models. 
+
+Extracting the interaction mask. From the training split, we score each ordered channel pair by its time-lagged cross-correlation (Rehfeld et al. 2011), capturing directed lead–lag associations such as a drop in blood pressure preceding a rise in vasopressor dosing. To avoid admitting spurious pairs from sparsely-observed pairs, we retain an interaction only when a bootstrap lower bound (Tibshirani and Efron 1993) on its score exceeds a fixed threshold, yielding a reliability-controlled binary mask. The mask is thus computed using a fast, linear screen, yet because it only gates which pairs in-teract, the backbone remains free to model nonlinear depen-dence among the selected channels. Full procedural details (lag binning, sample-size weighting, and confidence inter-vals) are included in the Appendix. 
+
+Imposing selective interactions. We form the CPSI variant of any CPI model by masking its cross-channel attention with the interaction mask extracted above, so each channel attends only to its retained source channels. We convert top-three ex-isting CPI models including GraFITi, Warpformer, and Hy-perIMTS, and our CPI-GRUwE and CPI-CouplingFlow to their CPSI equivalents this way. It is important to note that the interaction mask constrains each attention step directly, but does not isolate channels in a strict sense: in stacked architec-tures, pruned pairs can still interact indirectly in downstream layers. 
+
+Empirical Results and Discussion 
+
+To determine how channel representations influence ISMTS prediction, we investigate five questions: Does channel rep-resentation affect forecasting accuracy? (Prediction Bench-mark ); Do the benefits of partitioning generalize across tem-poral architectures, and do CPI models benefit from cross-channel interactions? (CS–CPNI and CPNI–CPI Compar-isons ); Do selective interactions improve CPI models? (CPI– CPSI Comparison ); Are CPNI models sample-efficient? 
+
+(Sample Efficiency ); and How much do CPI models rely on cross-channel information? (Cross-Channel Interactions ). 
+
+Datasets. We evaluate prediction models on five diverse, real-world ISMTS datasets: USHCN (Menne, Williams Jr, and Vose 2015), Activity (Vidulin et al. 2010), Physionet (Silva et al. 2012), MIMIC-III (Johnson et al. 2016), and MIMIC-IV (Johnson et al. 2023). Table 4 summarizes their key characteristics. 
+
+Models. We evaluate 16 existing neural ISMTS models that                                                        
+
+> Dataset Attribute USHCN Activity Physionet MIMIC-III MIMIC-IV Missingness type MCAR NMAR NMAR NMAR NMAR
+> Domain Climate Wearable Clinical Clinical Clinical
+> # Channels 512 36 96 100
+> # Samples 1,114 1,360 11,981 21,250 17,874
+> Mean len 284.8 120.6 43.9 25.9 139.1
+> Max len 337 129 48 96 920
+> Interarrival variability 0.99 0.39 0.16 1.07 1.56
+> Missingness (%) 78.0 75.0 80.5 94.2 97.8
+> Time resolution 1d 1ms 1h 30m 1m
+> Context time span 150d 3000ms 36h 36h 36h
+> Avg. pred. horizon 3d 300ms 3h 1.5h 3m
+
+Table 4: Dataset statistics and sampling properties of the processed data. includes seven CS, one CPNI, and eight CPI models. Addi-tionally, four CPNI and four CPI models developed using our proposed channel-partition methodology are included. 
+
+Hyperparameter Search. We conduct a grid search over key hyperparameters and select the configuration with the lowest validation loss; search spaces and the configurations of parameter-matched pairs are provided in the Appendix. All results are averaged over five random seeds, with ± de-noting the standard deviation. 
+
+Prediction Benchmark. Table 3 summarizes prediction performance (in terms of the MSE error) for all ISMTS prediction models across five benchmark dataset. The re-sults are organized using proposed channel representation classes. Channel partitioned models occupy top-three posi-tions across all the benchmarks, with both CPNI and CPI approaches among the leading methods. The advantage is pronounced on MIMIC-III and MIMIC-IV, which have the highest channel counts and missingness rates. In contrast, the smaller gap on USHCN indicates that strong CS models re-main competitive in this low-dimensional setting. GRUwE is the best-performing CS model on all five datasets and is par-ticularly competitive on USHCN. APN achieves strong per-formance without cross-channel interactions, outperforming every CS model on four of five datasets. Although Table 3 re-veals a consistent empirical advantage for CP models, differ-ences in temporal modeling, cross-channel interaction mech-anisms, and missing-data representations confound the com-parison, preventing attribution of these gains to channel par-titioning alone. We therefore isolate its contribution by com-paring representative CS models with parameter-matched CPNI variants that preserve their temporal components while eliminating cross-channel interactions. 
+
+CS-CPNI Comparison. We compare representative CS models with parameter-matched CPNI variants (matched by adjusting hidden size and depth), reporting relative improve-ments in Figure 5 and absolute performance in Table 12 in the Appendix. Despite eliminating cross-channel interac-tions, CPNI variants reduce both MSE and MAE in all 20 model-dataset comparisons, demonstrating that the benefits of channel partitioning generalize across datasets and tem-poral mechanisms. The gains are pronounced on MIMIC-IV, where every CPNI variant substantially outperforms its CS counterpart, and, across datasets, gains grow with the num-ber of channels relative to the number of samples (Table 16). Model Physionet MIMIC-IV MIMIC-III USHCN Activity                                                                                                                                                                                                                                                                
+
+> Channel-Shared (CS)
+> GRU 0.3614 ±0.0023 0.6312 ±0.0162 0.5293 ±0.0079 0.2025 ±0.0144 0.1399 ±0.0064
+> SeFT 0.7777 ±0.0003 0.6713 ±0.0002 0.9916 ±0.0001 0.4097 ±0.0003 1.4141 ±0.0023
+> mTAND 0.3739 ±0.0031 0.5124 ±0.0204 0.8988 ±0.0289 0.4946 ±0.0674 0.0793 ±0.0064
+> CouplingFlow 0.4196 ±0.0016 0.4737 ±0.0018 0.7167 ±0.0025 0.4168 ±0.0429 0.1680 ±0.0033
+> CRU 0.6189 ±0.0012 0.4346 ±0.0022 0.7065 ±0.0028 0.2255 ±0.0086 0.1374 ±0.0040
+> GRU-D 0.3462 ±0.0004 0.6622 ±0.0018 0.5170 ±0.0117 0.2677 ±0.0212 0.1761 ±0.0228
+> GRUwE 0.3265 ±0.0025 0.3031 ±0.0171 0.4902 ±0.0014 0.1970 ±0.0058 0.0578 ±0.0020
+> Channel-Partitioned with No Interactions (CPNI)
+> APN 0.3127 ±0.0006 30.2417 ±0.0018 30.4763 ±0.0046 0.2015 ±0.0260 30.0442 ±0.0006
+> CPNI-GRU 0.3346 ±0.0005 0.2651 ±0.0001 0.4959 ±0.0011 0.2004 ±0.0039 0.1221 ±0.0023
+> CPNI-mTAND 0.3212 ±0.0010 0.2984 ±0.0043 0.6188 ±0.0354 0.4538 ±0.0550 0.0455 ±0.0005
+> CPNI-CouplingFlow 0.3067 ±0.0004 0.2392 ±0.0019 0.4561 ±0.0013 0.1928 ±0.0086 0.0428 ±0.0002
+> CPNI-GRUwE 0.3071 ±0.0006 0.2369 ±0.0003 0.4594 ±0.0031 0.1798 ±0.0029 0.0432 ±0.0004
+> Channel-Partitioned with Interactions (CPI)
+> PrimeNet 0.8035 ±0.0000 0.6650 ±0.0000 0.9900 ±0.0000 0.4925 ±0.0012 4.3697 ±0.0005
+> GNeuralFlows 0.3881 ±0.0032 0.5005 ±0.0021 0.6950 ±0.0046 0.2569 ±0.0430 0.1734 ±0.0012
+> Raindrop 0.3918 ±0.0014 0.3413 ±0.0046 0.5924 ±0.0013 0.2131 ±0.0067 0.0958 ±0.0039
+> t-PatchGNN 0.3221 ±0.0017 0.2744 ±0.0022 0.5173 ±0.0037 0.2010 ±0.0191 0.0443 ±0.0005
+> Warpformer 30.3084 ±0.0007 0.2742 ±0.0023 0.4869 ±0.0007 30.1854 ±0.0065 0.0539 ±0.0007
+> TimeCHEAT 0.3108 ±0.0017 0.2520 ±0.0043 0.4786 ±0.0098 10.1789 ±0.0043 0.0718 ±0.0042
+> GraFITi 20.3060 ±0.0009 20.2267 ±0.0031 20.4046 ±0.0029 20.1853 ±0.0024 20.0418 ±0.0004
+> HyperIMTS 10.2996 ±0.0003 10.2174 ±0.0009 10.3961 ±0.0168 0.1977 ±0.0452 10.0415 ±0.0003
+> CPI-GRU 0.3257 ±0.0008 0.2420 ±0.0014 0.4455 ±0.0036 0.1969 ±0.0141 0.0982 ±0.0076
+> CPI-CouplingFlow 0.3043 ±0.0005 0.2279 ±0.0020 0.4324 ±0.0073 0.1932 ±0.0096 0.0421 ±0.0004
+> CPI-GRUwE 0.3044 ±0.0006 0.2251 ±0.0025 0.4283 ±0.0018 0.1785 ±0.0060 0.0430 ±0.0002
+> CPI-GraFITi 0.3022 ±0.0014 0.2158 ±0.0006 0.3960 ±0.0022 0.1880 ±0.0028 0.0418 ±0.0001
+
+Table 3: Forecasting MSE (lower is better) across five datasets, grouped by the proposed channel representation taxonomy. Circular markers labeled 1/2/3 denote the first-, second-, and third-best native (existing) methods per dataset; ranks are computed over native methods only. Shaded rows are our channel-partitioned variants ( CPNI-* , CPI-* ), reported for direct comparison and excluded from ranking. 
+
+Figure 5: CS vs. CPNI for GRUwE and Cou-plingFlow (Coup.Flow). Each axis is a dataset– metric pair; higher normalized scores are better. 
+
+Figure 6: Test MSE vs. training fraction for CS (blue ) and CPNI ( orange ) models; boxes give CPNI’s % MSE reduction over CS. Remarkably, if included in Table 3, CPNI-GRUwE would rank second on USHCN and third on every other dataset. Together with shared-weight variants that CPNI also outper-forms (Table 13), these experiments show that ISMTS pre-diction model generalization depends critically on how chan-nels are represented and parameterized, how cross-channel interactions are introduced, and if these interactions can be learned effectively from limited observational data. 
+
+CPNI-CPI Comparison. CPNI models eliminate cross-channel interactions by learning a separate prediction func-tion for each channel. As introduced previously, we construct their CPI counterparts by first processing each channel inde-pendently and then applying multi-head self-attention across all channel–time latent representations, thereby enabling ex-plicit information exchange between channels. We apply this interaction mechanism to our strongest CPNI models: GRU, GRUwE, and CouplingFlow backbones along with GraFITi. As shown in Table 3, across all 12 clinical comparisons, CPI consistently outperforms its CPNI counterpart, with the largest gains on MIMIC-III and MIMIC-IV. Among the CPI variants, CPI-GraFITi achieves the best performance on ev-ery clinical dataset and the lowest MIMIC-IV MSE among all models in Table 3. The consistent improvements across mul-tiple backbones demonstrate that self-attention over chan-nel–time representations is an effective and broadly applica-ble strategy for introducing cross-channel interactions into CPNI architectures. 
+
+CPI-CPSI Comparison. The number of possible cross-channel interactions in CPI models grows quadratically with the number of channels. CPSI models address this complex-ity by imposing a binary interaction mask extracted using the proposed cross-correlation heuristic, restricting informa-tion exchange to selected channel pairs. As shown in Ta-ble 6, CPSI consistently improves performance on the high-dimensional ISMTS datasets, with particularly large gains on MIMIC-IV and for the Warpformer and HyperIMTS models. In contrast, Table 14 shows that selective masking provides only modest or no improvements on the lower-dimensional USHCN and Activity datasets, suggesting that its benefits are most pronounced when the space of potential cross-channel interactions is large. In Table 15, CPSI also outperforms random and correlation-ranked masks of identical density, indicating that its gains stem from reliability-based selection rather than sparsification alone. 
+
+Sample efficiency of CPNI models. By restricting each channel’s predictions to its own history, CPNI models impose a structural constraint that, when appropriate, can improve generalization from limited data. We test this hypothesis by Class Model Clinical ISMTS Non-Clinical ISMTS MIMIC-III MIMIC-IV Physionet Avg                                                                                                                                                     
+
+> ∆MSE
+> Activity USHCN Avg
+> ∆MSE MSE ↓MAE ↓MSE ↓MAE ↓MSE ↓MAE ↓MSE ↓MAE ↓MSE ↓MAE ↓
+> CPNI CPNI-CouplingFlow-Shuffle 0.4567 ±0.0012 0.3995 ±0.0005 0.2381 ±0.0017 0.2938 ±0.0012 0.3064 ±0.0003 0.3596 ±0.0004 –0.0427 ±0.0002 0.1191 ±0.0007 0.1900 ±0.0041 0.2870 ±0.0034 –
+> ∆(%) −0.13% +0 .08% +0 .46% +0 .07% +0 .10% +0 .17% +0 .14% +0 .23% +0 .17% +1 .45% +0 .31% +0 .84%
+> CPI CPI-GRUwE-Shuffle 0.4711 ±0.0028 0.4105 ±0.0020 0.2527 ±0.0008 0.3084 ±0.0023 0.3089 ±0.0007 0.3632 ±0.0008 –0.0455 ±0.0012 0.1310 ±0.0051 0.1826 ±0.0081 0.2822 ±0.0062 –
+> ∆(%) −9.99% −7.38% −12 .26% −6.53% −1.48% −0.78% −7.91% −5.81% −9.53% −2.30% −0.18% −4.06%
+> GraFITi-Shuffle 0.4466 ±0.0067 0.3958 ±0.0033 0.2365 ±0.0011 0.2956 ±0.0020 0.3046 ±0.0014 0.3609 ±0.0035 –0.0422 ±0.0001 0.1175 ±0.0005 0.1842 ±0.0048 0.2823 ±0.0140 –
+> ∆(%) −10 .38% −5.97% −4.32% −4.01% +0 .46% −0.39% −4.75% −0.96% −2.62% +0 .59% −2.84% −0.18%
+> HyperIMTS-Shuffle 0.4626 ±0.0177 0.4135 ±0.0111 0.2480 ±0.0020 0.3099 ±0.0032 0.3049 ±0.0009 0.3632 ±0.0009 –0.0424 ±0.0003 0.1199 ±0.0018 0.2425 ±0.0696 0.2948 ±0.0035 –
+> ∆(%) −16 .79% −11 .16% −14 .08% −9.24% −1.77% −0.94% −10 .88% −2.17% −4.81% −22 .66% −7.87% −12 .41%
+
+Table 5: Time-preserving channel shuffling results. *-Shuffle models are trained on shuffled data and tested on the original test set; ∆(%) = 100 × (Original − Shuffle) /Original , with negative values indicating degradation. 
+
+Model Physionet MIMIC-IV MIMIC-III Avg. CPSI-GRUwE 
+
+0.3030 (↓ 0.46%) 0.2229 (↓ 0.98%) 0.4204 (↓ 1.84%) ↓ 1.09% 
+
+CPSI-CouplingFlow 
+
+0.3028 (↓ 0.49%) 0.2246 (↓ 1.45%) 0.4230 (↓ 2.17%) ↓ 1.37% 
+
+CPSI-Warpformer 
+
+0.3052 (↓ 1.04%) 0.2448 (↓ 10 .72%) 0.4499 (↓ 7.60%) ↓ 6.45 %
+
+CPSI-GraFITi 
+
+0.2974 (↓ 1.59%) 0.2154 (↓ 0.19%) 0.3903 (↓ 1.44%) ↓ 1.07% 
+
+CPSI-HyperIMTS 
+
+0.2978 (↓ 0.60%) 0.2106 (↓ 3.13%) 0.3876 (↓ 2.15%) ↓ 1.96% 
+
+Avg. reduction ↓ 0.84% ↓ 3.29 % ↓ 3.04% 
+
+Table 6: CPSI model MSEs and relative drop w.r.t. CPI on high-dimensional ISMTS datasets. training CS and CPNI models on progressively smaller frac-tions of the training split (as small as 5%) on the Phys-ionet, MIMIC-III, and Activity datasets. For each model, we hold the architecture and hyperparameter configuration fixed across training fractions, vary only the number of training examples, and evaluate all configurations on a fixed test set. Due to limited space, complete results are reported in the Appendix, with representative comparisons shown in Fig-ure 6. We observe that CPNI consistently outperforms its matched CS counterpart, achieving lower error across every dataset, model, training fraction, and evaluation metric. Its advantage is generally preserved as the training set shrinks and is amplified for some models (GRUwE, in particular). Moreover, with only 50% of the available training data, CPNI matches or surpasses the corresponding full-data CS model in 11 out of 12 comparisons. Overall, these results provide strong empirical evidence that channel-partitioning improves both predictive accuracy and sample efficiency. 
+
+Analysis of cross-channel interactions in CPI models. 
+
+CPNI’s strong predictive performance raises a natural ques-tion: to what extent do strong CPI models rely on cross-channel dependencies for prediction? To answer this, ar-chitectural comparisons are insufficient because models may capture different cross-channel dependencies (e.g., joint missingness, co-observation, or value relationships). We therefore introduce a model-agnostic, time-preserving channel-shuffling probe that breaks sample-level alignment across channels while exactly preserving each channel’s tem-poral structure, observation pattern, observation–target pair-ing, and empirical marginal distribution. For each model, we train two instances under identical hyperparameters: one on the original training set and one on the channel-shuffled training set generated by the transformation in Algorithm 1 (in the Appendix). On the held-out set, where the original channel alignment is preserved, the performance gap pro-vides a direct, model-based measure of the predictive value derived from cross-channel dependencies. Because permuta-tions are sampled independently per channel, the shuffle in-troduces no new cross-channel dependencies, and any chan-nel pair retains its original alignment with probability only 
+
+1/N (Proposition 1). As shown in Table 5, the CPNI con-trol changes by less than 0.5% on clinical data, confirming that the shuffle preserves channel-specific information. In contrast, shuffling increases CPI model MSE by 8% on aver-age across clinical benchmarks. Cross-channel information therefore remains useful but provides modest predictive value to these models. 
+
+Conclusion. We study ISMTS models through the lens of channel representation. Across architectures and datasets, our benchmarks show that systematically transforming channel-shared models into channel-partitioned models and then introducing cross-channel interactions yields consistent gains. Selectively restricting these interactions provides fur-ther improvements, particularly in high-dimensional clinical settings where modeling all channel pairs adds unnecessary complexity. Finally, the limited degradation of CPI models under channel shuffling indicates that cross-channel infor-mation remains useful but provides modest predictive value to these models. Together, these findings establish channel partitioning with selective interactions as an effective design principle for ISMTS prediction. 
+
+Acknowledgments. The research work in this paper was supported in part by NIH grants R01 EB032752, and S10 OD028483. The content of this paper is solely the responsi-bility of the authors and does not necessarily represent the official views of the NIH. 
+
+References 
+
+Biloš, M.; Sommer, J.; Rangapuram, S. S.; Januschowski, T.; and Günnemann, S. 2021. Neural flows: Efficient alternative to neural ODEs. Advances in neural information processing systems , 34: 21325–21337. Che, Z.; Purushotham, S.; Cho, K.; Sontag, D.; and Liu, Y. 2018. Recurrent Neural Networks for Multivariate Time Series with Missing Values. Scientific Reports , 8(1). Chowdhury, R. R.; Li, J.; Zhang, X.; Hong, D.; Gupta, R. K.; and Shang, J. 2023. Primenet: Pre-training for irregular mul-tivariate time series. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 37, 7184–7192. Chung, J.; Gulcehre, C.; Cho, K.; and Bengio, Y. 2014. Em-pirical Evaluation of Gated Recurrent Neural Networks on Sequence Modeling. De Brouwer, E.; Simm, J.; Arany, A.; and Moreau, Y. 2019. GRU-ODE-Bayes: Continuous Modeling of Sporadically-Observed Time Series. In Wallach, H.; Larochelle, H.; Beygelzimer, A.; d 'Alché-Buc, F.; Fox, E.; and Garnett, R., eds., Advances in Neural Information Processing Systems ,volume 32. Curran Associates, Inc. Hochreiter, S.; and Schmidhuber, J. 1997. Long Short-Term Memory. Neural Computation , 9(8): 1735–1780. Horn, M.; Moor, M.; Bock, C.; Rieck, B.; and Borgwardt, K. 2020. Set functions for time series. In International Conference on Machine Learning , 4353–4363. PMLR. Johnson, A. E.; Bulgarelli, L.; Shen, L.; Gayles, A.; Sham-mout, A.; Horng, S.; Pollard, T. J.; Hao, S.; Moody, B.; Gow, B.; et al. 2023. MIMIC-IV, a freely accessible electronic health record dataset. Scientific data , 10(1): 1. Johnson, A. E.; Pollard, T. J.; Shen, L.; Lehman, L.-w. H.; Feng, M.; Ghassemi, M.; Moody, B.; Szolovits, P.; An-thony Celi, L.; and Mark, R. G. 2016. MIMIC-III, a freely accessible critical care database. Scientific data , 3(1): 1–9. Joshi, A.; and Hauskrecht, M. 2026a. CVTA: Cross-Variable Temporal Attention for Multivariate Irregular Time Series Prediction. In Advances in Neural Information Processing Systems , volume 39. Joshi, A.; and Hauskrecht, M. 2026b. Still Competitive: Revisiting Recurrent Models for Irregular Time Series Pre-diction. Transactions on Machine Learning Research .Kidger, P.; Morrill, J.; Foster, J.; and Lyons, T. 2020. Neural controlled differential equations for irregular time series. Ad-vances in Neural Information Processing Systems , 33: 6696– 6707. Li, B.; Liu, Z.; Luo, Y.; and Ma, Q. 2026. Learning Recursive Multi-Scale Representations for Irregular Multivariate Time Series Forecasting. In International Conference on Learning Representations .Li, B.; Luo, Y.; Liu, Z.; Zheng, J.; Lv, J.; and Ma, Q. 2025. HyperIMTS: Hypergraph Neural Network for Irregular Mul-tivariate Time Series Forecasting. In Forty-second Interna-tional Conference on Machine Learning .Liu, J.; Cao, M.; and Chen, S. 2025. Timecheat: A channel harmony strategy for irregularly sampled multivariate time series analysis. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 39, 18861–18869. Liu, X.; Qiu, X.; Wu, X.; Li, Z.; Guo, C.; Hu, J.; and Yang, B. 2026. Rethinking irregular time series forecasting: A simple yet effective baseline. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 40, 23873–23881. Menne, M. J.; Williams Jr, C. N.; and Vose, R. S. 2015. Long-term daily and monthly climate records from stations across the contiguous United States (US Historical Clima-tology Network). Technical report, Environmental System Science Data Infrastructure for a Virtual Ecosystem; CDIAC. Mercatali, G.; Freitas, A.; and Chen, J. 2024. Graph neural flows for unveiling systemic interactions among irregularly sampled time series. Advances in Neural Information Pro-cessing Systems , 37: 57183–57206. Qiu, X.; Yan, K.; Liu, X.; Wu, X.; and Hu, J. 2026. Bridging Time and Frequency: A Joint Modeling Framework for Ir-regular Multivariate Time Series Forecasting. In Zhang, T.; Dudik, M.; Jaggi, M.; Agarwal, A.; Li, S.; Schuurmans, D.; Zhu, J.; Berkenkamp, F.; Dong, H.; and Bietti, A., eds., Pro-ceedings of the 43rd International Conference on Machine Learning , volume 306 of Proceedings of Machine Learning Research , 102339–102355. PMLR. Rehfeld, K.; Marwan, N.; Heitzig, J.; and Kurths, J. 2011. Comparison of correlation analysis techniques for irregularly sampled time series. Nonlinear Processes in Geophysics ,18(3): 389–404. Rubanova, Y.; Chen, R. T. Q.; and Duvenaud, D. K. 2019. La-tent Ordinary Differential Equations for Irregularly-Sampled Time Series. In Wallach, H.; Larochelle, H.; Beygelzimer, A.; d'Alché-Buc, F.; Fox, E.; and Garnett, R., eds., Advances in Neural Information Processing Systems , volume 32. Curran Associates, Inc. Schirmer, M.; Eltayeb, M.; Lessmann, S.; and Rudolph, M. 2022. Modeling Irregular Time Series with Continuous Recurrent Units. In Chaudhuri, K.; Jegelka, S.; Song, L.; Szepesvari, C.; Niu, G.; and Sabato, S., eds., Proceedings of the 39th International Conference on Machine Learning ,volume 162 of Proceedings of Machine Learning Research ,19388–19405. PMLR. Shukla, S. N.; and Marlin, B. 2021. Multi-Time Attention Networks for Irregularly Sampled Time Series. In Interna-tional Conference on Learning Representations .Silva, I.; Moody, G.; Scott, D. J.; Celi, L. A.; and Mark, R. G. 2012. Predicting in-hospital mortality of icu patients: The physionet/computing in cardiology challenge 2012. In 2012 computing in cardiology , 245–248. IEEE. Tibshirani, R. J.; and Efron, B. 1993. An introduction to the bootstrap. Monographs on statistics and applied probability ,57(1): 1–436. Vidulin, V.; Lustrek, M.; Kaluza, B.; Piltaver, R.; and Krivec, J. 2010. Localization Data for Person Activity. UCI Machine Learning Repository. Yalavarthi, V. K.; Madhusudhanan, K.; Scholz, R.; Ahmed, N.; Burchert, J.; Jawed, S.; Born, S.; and Schmidt-Thieme, L. 2024. GraFITi: Graphs for Forecasting Irregularly Sampled Time Series. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 38, 16255–16263. Zhang, J.; Zheng, S.; Cao, W.; Bian, J.; and Li, J. 2023. Warpformer: A multi-scale modeling approach for irregu-lar clinical time series. In Proceedings of the 29th ACM SIGKDD Conference on Knowledge Discovery and Data Mining , 3273–3285. Zhang, Q.; Lipani, A.; Kirnap, O.; and Yilmaz, E. 2020. Self-attentive Hawkes process. In International conference on machine learning , 11183–11193. PMLR. Zhang, W.; Yin, C.; Liu, H.; Zhou, X.; and Xiong, H. 2024. Irregular Multivariate Time Series Forecasting: A Trans-formable Patching Graph Neural Networks Approach. In 
+
+Forty-first International Conference on Machine Learning .Zhang, X.; Zeman, M.; Tsiligkaridis, T.; and Zitnik, M. 2022. Graph-Guided Network For Irregularly Sampled Multivari-ate Time Series. In International Conference on Learning Representations, ICLR .Zuo, S.; Jiang, H.; Li, Z.; Zhao, T.; and Zha, H. 2020. Trans-former hawkes process. In International conference on ma-chine learning , 11692–11702. PMLR. Technical Appendix 
+
+Time-Preserving Channel Shuffling Operation 
+
+In this section, we introduce the proposed time-preserving channel-shuffling operation. For each channel, the operation inde-pendently permutes complete channel-specific observation–target pairs across samples. Consequently, each channel retains its original observation values, timestamps, missingness pattern, temporal ordering, and input–target correspondence, while its sample-level alignment with other channels is disrupted. Because source indices are drawn independently across channels, the channels within a shuffled sample are independent given the training set, so the operation introduces no new cross-channel dependencies. The random seed fixes the independently sampled permutations, making the transformation reproducible. Algo-rithm 1 presents the procedure, and following that, Proposition 1 shows that the probability of channels within a shuffled sample originating from the same source sample vanishes as the dataset size grows relative to the number of channels. Algorithm 1: Time-Preserving Channel Shuffling Operation 
+
+Input : Training set D with N samples; seed s;# of channels C
+
+Output : Shuffled training set ˜︁ D
+
+Initialize the random generator with seed s˜︁ 
+
+D ← ∅ 
+
+for each channel c ∈ { 1, . . . , C } do 
+
+Independently sample a uniformly random permutation 
+
+πc : {1, . . . , N } → { 1, . . . , N }
+
+end for for n = 1 , . . . , N do for c = 1 , . . . , C do 
+
+d ← πc(n)˜︁ 
+
+X (n) 
+
+> c
+
+← X (d)
+
+> c
+
+˜︁ 
+
+Y(n) 
+
+> c
+
+← Y (d)
+
+> c
+
+end for 
+
+Add (˜︁ X (n),˜︁ Y(n)) to ˜︁ D
+
+end for return ˜︁ D
+
+Proposition 1 (Vanishing source overlap under channel shuffling ). Suppose that π1, . . . , π C are sampled independently and uniformly from the permutations of {1, . . . , N }. For any shuffled sample n and any distinct channels c̸ = c′,
+
+Pr[ πc(n) = πc′ (n)] = 1
+
+N .
+
+Let 
+
+Kn =∑︂ 
+
+> 1≤c<c ′≤C
+
+1{πc(n) = πc′ (n)}
+
+denote the number of channel pairs in sample n that originate from the same source sample. Then 
+
+E[Kn] = (︁ 
+
+> C
+> 2
+
+)︁ 
+
+N .
+
+Moreover, when C ≤ N ,
+
+Pr( Kn ≥ 1) = 1 −
+
+> C−1
+
+∏︂ 
+
+> j=0
+
+(1 − j/N ) ≤(︁ 
+
+> C
+> 2
+
+)︁ 
+
+N .
+
+Thus, the probability of any source-sample collision within a shuffled sample approaches zero when C = o(√N ).Proof. Fix a shuffled sample index n and define 
+
+Xc := πc(n), c ∈ { 1, . . . , C }.
+
+Because πc is sampled uniformly from the N ! permutations of {1, . . . , N }, the image of the fixed index n is uniformly distributed over {1, . . . , N }. Indeed, for any i ∈ { 1, . . . , N }, exactly (N − 1)! permutations satisfy πc(n) = i, and hence 
+
+Pr( Xc = i) = (N − 1)! 
+
+N ! = 1
+
+N .Moreover, because the permutations π1, . . . , π C are sampled independently across channels, the random variables X1, . . . , X C
+
+are independent. Now fix two distinct channels c̸ = c′. Conditioning on the source index selected by channel c gives 
+
+Pr( Xc = Xc′ ) = 
+
+> N
+
+∑︂ 
+
+> i=1
+
+Pr( Xc = i, X c′ = i)=
+
+> N
+
+∑︂ 
+
+> i=1
+
+Pr( Xc = i) Pr( Xc′ = i)= N(︃ 1
+
+N)︃ 
+
+> 2
+
+= 1
+
+N .
+
+Therefore, if 
+
+Ic,c ′ := 1{Xc = Xc′ },
+
+then E[Ic,c ′ ] = 1 /N . Since 
+
+Kn =∑︂ 
+
+> 1≤c<c ′≤C
+
+Ic,c ′ ,
+
+linearity of expectation yields 
+
+E[Kn] = ∑︂ 
+
+> 1≤c<c ′≤C
+
+E[Ic,c ′ ] = (︃ C
+
+2)︃ 
+
+1
+
+N .
+
+This argument does not require the pairwise collision indicators Ic,c ′ to be independent. It remains to compute the probability of at least one collision. When C ≤ N , the event {Kn = 0 } occurs precisely when 
+
+X1, . . . , X C are all distinct. The first channel may select any source index. Conditional on the first j channels having selected distinct indices, channel j + 1 must avoid those j indices, which occurs with probability (N − j)/N = 1 − j/N . Consequently, 
+
+Pr( Kn = 0) = 
+
+> C−1
+
+∏︂ 
+
+> j=0
+
+(︃ 
+
+1 − jN)︃ ,
+
+and hence 
+
+Pr( Kn ≥ 1) = 1 −
+
+> C−1
+
+∏︂ 
+
+> j=0
+
+(︃ 
+
+1 − jN)︃ .
+
+Alternatively, the event {Kn ≥ 1} is the union of the pairwise collision events. Applying the union bound gives 
+
+Pr( Kn ≥ 1) = Pr 
+
+⎛⎝⋃︂ 
+
+> 1≤c<c ′≤C
+
+{Xc = Xc′ }
+
+⎞⎠
+
+≤∑︂ 
+
+> 1≤c<c ′≤C
+
+Pr( Xc = Xc′ )=(︁ 
+
+> C
+> 2
+
+)︁ 
+
+N .
+
+Finally, if C = o(√N ), then C2/N → 0, and therefore 
+
+Pr( Kn ≥ 1) ≤ C(C − 1) 2N ≤ C2
+
+2N −→ 0.
+
+Thus, with probability tending to one, all channels within a shuffled sample originate from distinct source samples. 
+
+Channel-Partitioned with Selective Interactions 
+
+Extracting interaction mask. We identify selective interactions from the training data by estimating lag-aware correlations for each ordered channel pair, aggregating them across sufficiently supported temporal-lag bins, and using sample-level bootstrap-ping to quantify their reliability. A directed interaction is retained only when the lower bound of its 95% bootstrap confidence interval exceeds a predefined dependency threshold ( ρmin ). We use absolute correlations because the interaction mask represents the presence and strength of a dependency rather than its sign: both positive and negative associations may provide useful cross-channel information. Taking the absolute value also prevents associations with opposing signs across lag bins from canceling during aggregation. The complete procedure is summarized in Algorithm 2. In our experiments, we fix B = 1000 bootstrap replicates and K = 25 lag bins, and tune τmax ∈ { 0.08 , 0.10 , 0.15 , 0.20 } in normalized time units and ρmin ∈ { 0.15 , 0.25 , 0.30 }
+
+using validation MSE. The resulting masks are sparse: they retain 7.46%, 2.63%, and 4.12% of all directed channel pairs on Physionet, MIMIC-III, and MIMIC-IV, respectively. Mask extraction is performed once, offline, on the training split, and takes 37, 84, and 127 seconds on these datasets. Algorithm 2: Extracting Interaction Mask 
+
+Require: Training dataset D with C channels; maximum lag τmax ; number of lag bins K; minimum support thresholds; dependency threshold ρmin ; number of bootstrap replicates B
+
+Ensure: Directed interaction mask G = ( V, E) 
+
+> 1:
+
+Initialize V ← { 1, . . . , C } and E ← ∅  
+
+> 2:
+
+Partition [0 , τ max ] into K lag bins  
+
+> 3:
+
+for each ordered channel pair (s, t ) such that s̸ = t do  
+
+> 4:
+
+Collect temporally valid source–target observation pairs from the training samples  
+
+> 5:
+
+Group the observation pairs according to their temporal lags  
+
+> 6:
+
+end for  
+
+> 7:
+
+for each bootstrap replicate b ∈ { 1, . . . , B } do  
+
+> 8:
+
+Resample the training samples with replacement  
+
+> 9:
+
+for each ordered channel pair (s, t ) do  
+
+> 10:
+
+Compute the Pearson correlation within each supported lag bin  
+
+> 11:
+
+Aggregate the absolute lag-specific correlations into the support-weighted dependency score 
+
+R(b) 
+
+> s,t
+
+=∑︂ k∈K (b)
+
+> s,t
+
+w(b)
+
+> s,t,k
+
+⃓⃓⃓ ρ(b)
+
+> s,t,k
+
+⃓⃓⃓∑︂ 
+
+> k∈K (b)
+> s,t
+
+w(b) 
+
+> s,t,k
+> 12:
+
+end for  
+
+> 13:
+
+end for  
+
+> 14:
+
+for each ordered channel pair (s, t ) do  
+
+> 15:
+
+Estimate the lower bound Ls,t of the 95% bootstrap confidence interval from {R(b) 
+
+> s,t
+
+}Bb=1  
+
+> 16:
+
+if Ls,t > ρ min then  
+
+> 17:
+
+Add the directed interaction s → t to E 
+
+> 18:
+
+end if  
+
+> 19:
+
+end for  
+
+> 20:
+
+return G = ( V, E)
+
+Imposing Selective Interactions. We modify the CPI models to impose the binary interaction masks to derive their CPSI model counterparts. In particular, we apply the same attention masking strategy for CPI models that utilize the proposed multi-head attention channel-time multi-head attention layer, while applying model-specific masking in HyperIMTS and Warpformer. We describe them in more detail below: 
+
+• CPSI-HyperIMTS: We mask two attention mechanisms: observation-node self-attention i.e., attention among nodes repre-senting individual channel observations at specific times, in every layer and inter-variable hyperedge attention in the final layer. 
+
+• CPSI-Warpformer: We mask cross-channel attention in every encoder layer and at every warped temporal scale i.e., attention among channels at the same aligned time position. A target channel attends only to source channels with a retained s → t
+
+edge, while within-channel temporal attention and temporal warping remain unmasked. 
+
+• CPSI-CouplingFlow/CPSI-GRUwE/CPSI-GraFITi: For these models, the corresponding CPI models apply self-attention over channel–time representations. Their CPSI variants mask this attention so that each target channel attends only to source channels with a retained interaction edge, while preserving same-channel attention interaction. 
+
+Sample Efficiency of Channel-Partitioned Models 
+
+We report the MSE and MAE of four pairs of parameter-matched CS-CPNI models trained on 50%, 75%, and 100% of the available training data across three diverse datasets from our prediction benchmark: Physionet, MIMIC-III, and Activity. The test set remains fixed across all runs. Models Physionet 50% 75% 100% MSE MAE MSE MAE MSE MAE GRU 0.3726 ± 0.0013 0.4258 ± 0.0007 0.3648 ± 0.0012 0.4209 ± 0.0012 0.3614 ± 0.0023 0.4160 ± 0.0019 
+
+CPNI-GRU 0.3379 ± 0.0001 0.3955 ± 0.0003 0.3358 ± 0.0002 0.3920 ± 0.0006 0.3346 ± 0.0005 0.3899 ± 0.0012 
+
+GRUwE 0.3414 ± 0.0013 0.3992 ± 0.0016 0.3345 ± 0.0022 0.3933 ± 0.0015 0.3265 ± 0.0025 0.3864 ± 0.0020 
+
+CPNI-GRUwE 0.3104 ± 0.0002 0.3631 ± 0.0004 0.3083 ± 0.0001 0.3613 ± 0.0001 0.3071 ± 0.0006 0.3600 ± 0.0009 
+
+CouplingFlow 0.4282 ± 0.0037 0.4637 ± 0.0025 0.4095 ± 0.0049 0.4499 ± 0.0030 0.4196 ± 0.0016 0.4604 ± 0.0014 
+
+CPNI-CouplingFlow 0.3086 ± 0.0004 0.3622 ± 0.0002 0.3071 ± 0.0002 0.3609 ± 0.0002 0.3067 ± 0.0004 0.3602 ± 0.0002 
+
+mTAND 0.3929 ± 0.0042 0.4394 ± 0.0028 0.3787 ± 0.0050 0.4284 ± 0.0037 0.3739 ± 0.0031 0.4243 ± 0.0028 
+
+CPNI-mTAND 0.3232 ± 0.0010 0.3744 ± 0.0005 0.3221 ± 0.0017 0.3732 ± 0.0009 0.3212 ± 0.0010 0.3728 ± 0.0010 
+
+Table 7: (CS-CPNI Comparison) MSE and MAE comparison on Physionet under different training-set sizes. 
+
+Models MIMIC-III 50% 75% 100% MSE MAE MSE MAE MSE MAE GRU 0.6555 ± 0.1421 0.5232 ± 0.0632 0.5540 ± 0.0055 0.4723 ± 0.0038 0.5293 ± 0.0079 0.4608 ± 0.0051 
+
+CPNI-GRU 0.5075 ± 0.0038 0.4394 ± 0.0020 0.5021 ± 0.0024 0.4337 ± 0.0017 0.4959 ± 0.0011 0.4286 ± 0.0005 
+
+GRUwE 0.5380 ± 0.0036 0.4630 ± 0.0023 0.5160 ± 0.0032 0.4496 ± 0.0033 0.4902 ± 0.0014 0.4349 ± 0.0021 
+
+CPNI-GRUwE 0.4727 ± 0.0025 0.4098 ± 0.0004 0.4703 ± 0.0052 0.4081 ± 0.0040 0.4594 ± 0.0031 0.4007 ± 0.0029 
+
+CouplingFlow 0.7204 ± 0.0085 0.5586 ± 0.0044 0.6883 ± 0.0103 0.5450 ± 0.0040 0.7167 ± 0.0025 0.5490 ± 0.0013 
+
+CPNI-CouplingFlow 0.4641 ± 0.0004 0.4046 ± 0.0002 0.4596 ± 0.0011 0.4015 ± 0.0005 0.4561 ± 0.0013 0.3998 ± 0.0008 
+
+mTAND 0.9237 ± 0.0176 0.6584 ± 0.0045 0.9058 ± 0.0427 0.6545 ± 0.0199 0.8988 ± 0.0289 0.6472 ± 0.0147 
+
+CPNI-mTAND 0.6660 ± 0.0528 0.5101 ± 0.0149 0.6498 ± 0.0186 0.5059 ± 0.0066 0.6188 ± 0.0354 0.4965 ± 0.0136 
+
+Table 8: (CS-CPNI Comparison) MSE and MAE comparison on MIMIC-III under different training-set sizes. 
+
+Models Activity 50% 75% 100% MSE MAE MSE MAE MSE MAE GRU 0.3051 ± 0.0021 0.4083 ± 0.0013 0.2690 ± 0.0084 0.3866 ± 0.0054 0.1399 ± 0.0064 0.2876 ± 0.0057 
+
+CPNI-GRU 0.1953 ± 0.0034 0.3243 ± 0.0027 0.1505 ± 0.0015 0.2832 ± 0.0012 0.1221 ± 0.0023 0.2535 ± 0.0021 
+
+GRUwE 0.0580 ± 0.0026 0.1656 ± 0.0068 0.0576 ± 0.0027 0.1651 ± 0.0066 0.0578 ± 0.0020 0.1644 ± 0.0034 
+
+CPNI-GRUwE 0.0462 ± 0.0008 0.1321 ± 0.0036 0.0445 ± 0.0008 0.1265 ± 0.0033 0.0432 ± 0.0004 0.1197 ± 0.0013 
+
+CouplingFlow 0.2126 ± 0.0108 0.3523 ± 0.0090 0.1793 ± 0.0065 0.3201 ± 0.0057 0.1680 ± 0.0033 0.3088 ± 0.0035 
+
+CPNI-CouplingFlow 0.0449 ± 0.0003 0.1271 ± 0.0010 0.0431 ± 0.0001 0.1200 ± 0.0001 0.0428 ± 0.0002 0.1193 ± 0.0007 
+
+mTAND 0.0993 ± 0.0022 0.2324 ± 0.0031 0.0912 ± 0.0030 0.2208 ± 0.0052 0.0793 ± 0.0064 0.1991 ± 0.0102 
+
+CPNI-mTAND 0.0459 ± 0.0006 0.1283 ± 0.0017 0.0463 ± 0.0005 0.1303 ± 0.0015 0.0455 ± 0.0005 0.1277 ± 0.0006 
+
+Table 9: (CS-CPNI Comparison) MSE and MAE comparison on Activity under different training-set sizes. 
+
+Sample efficiency in low-data regimes. To test if the advantage of channel partitioning persists as training data become scarce, we further reduce the training set to 5% and 25% on MIMIC-III and Activity for the GRUwE, CouplingFlow, and mTAND pairs, using the same protocol as above. Table 10 reports the mean and standard deviation over five seeds. CPNI achieves lower MSE and MAE than its CS counterpart in all settings, with MSE reductions of 17–74% at 5%, and outperforms the corresponding full-data CS model in 5 of 6 settings at 25% and 3 of 6 settings at 5%. Models MIMIC-III Activity 5% 25% 5% 25% MSE MAE MSE MAE MSE MAE MSE MAE GRUwE 0.6901 ± 0.0072 0.5382 ± 0.0052 0.5684 ± 0.0032 0.4786 ± 0.0017 0.1504 ± 0.0147 0.2976 ± 0.0188 0.0696 ± 0.0025 0.1846 ± 0.0052 
+
+CPNI-GRUwE 0.5696 ± 0.0013 0.4692 ± 0.0008 0.4976 ± 0.0012 0.4259 ± 0.0006 0.0704 ± 0.0018 0.1792 ± 0.0020 0.0472 ± 0.0007 0.1328 ± 0.0022 
+
+CouplingFlow 0.9656 ± 0.0119 0.6673 ± 0.0055 0.7731 ± 0.0132 0.5854 ± 0.0048 0.3141 ± 0.0453 0.4097 ± 0.0230 0.2227 ± 0.0036 0.3623 ± 0.0033 
+
+CPNI-CouplingFlow 0.5591 ± 0.0012 0.4542 ± 0.0007 0.4786 ± 0.0029 0.4132 ± 0.0011 0.0833 ± 0.0030 0.2083 ± 0.0064 0.0522 ± 0.0006 0.1504 ± 0.0017 
+
+mTAND 0.9410 ± 0.0320 0.6631 ± 0.0106 0.9326 ± 0.0451 0.6578 ± 0.0177 0.3257 ± 0.0473 0.4281 ± 0.0318 0.1557 ± 0.0146 0.3068 ± 0.0164 
+
+CPNI-mTAND 0.6995 ± 0.0040 0.5343 ± 0.0042 0.6742 ± 0.0116 0.5235 ± 0.0046 0.2057 ± 0.0125 0.3393 ± 0.0116 0.0501 ± 0.0018 0.1343 ± 0.0035 
+
+Table 10: (CS-CPNI Comparison) MSE and MAE comparison on MIMIC-III and Activity with 5% and 25% of the training data. 
+
+Sample efficiency of existing CP methods. To test if the sample efficiency advantage extends beyond our paired CS–CPNI comparisons, we evaluate two existing models, APN (CPNI) and TimeCHEAT (CPI), under the same protocol on MIMIC-III and Activity, using identical training subsets and fixed validation and test sets (Table 11). Consistent with our paired comparisons, with only 50% of the training data, APN outperforms every full-data CS model on both datasets (Tables 8 and 9). 
+
+Models MIMIC-III Activity 50% 75% 100% 50% 75% 100% MSE MSE MSE MSE MSE MSE APN 0.4788 0.4749 0.4763 0.0551 0.0472 0.0442 
+
+TimeCHEAT 0.4924 0.4897 0.4786 0.0954 0.0807 0.0718 
+
+Table 11: Test MSE (mean over five seeds) of existing CP methods under reduced training data on MIMIC-III and Activity. 
+
+CS-CPNI-CPI Comparison 
+
+In this section, we compare the channel-shared (CS), channel-partitioned without interactions (CPNI), and channel-partitioned with interactions (CPI) formulations of representative forecasting backbones. We consider four channel-shared models and their parameter-matched CPNI counterparts, together with CPI variants. Table 12 reports the MSE and MAE across five benchmark datasets. 
+
+Models Physionet MIMIC-IV MIMIC-III USHCN Activity MSE MAE MSE MAE MSE MAE MSE MAE MSE MAE GRU 0.3614 ± 0.0023 0.4160 ± 0.0019 0.6312 ± 0.0162 0.5706 ± 0.0071 0.5293 ± 0.0079 0.4608 ± 0.0051 0.2025 ± 0.0144 0.2910 ± 0.0031 0.1399 ± 0.0064 0.2876 ± 0.0057 
+
+CPNI-GRU 0.3346 ± 0.0005 0.3899 ± 0.0012 0.2651 ± 0.0001 0.3261 ± 0.0000 0.4959 ± 0.0011 0.4286 ± 0.0005 0.2004 ± 0.0039 0.2880 ± 0.0025 0.1221 ± 0.0023 0.2535 ± 0.0021 
+
+CPI-GRU 0.3257 ± 0.0008 0.3811 ± 0.0009 0.2420 ± 0.0014 0.3077 ± 0.0007 0.4455 ± 0.0036 0.4015 ± 0.0022 0.1969 ± 0.0141 0.2860 ± 0.0034 0.0982 ± 0.0076 0.2238 ± 0.0117 
+
+GRUwE 0.3265 ± 0.0025 0.3864 ± 0.0020 0.3031 ± 0.0171 0.3666 ± 0.0120 0.4902 ± 0.0014 0.4349 ± 0.0021 0.1970 ± 0.0058 0.3058 ± 0.0065 0.0578 ± 0.0020 0.1644 ± 0.0034 
+
+CPNI-GRUwE 0.3071 ± 0.0006 0.3600 ± 0.0009 0.2369 ± 0.0003 0.2948 ± 0.0002 0.4594 ± 0.0031 0.4007 ± 0.0029 0.1798 ± 0.0029 0.2810 ± 0.0019 0.0432 ± 0.0004 0.1197 ± 0.0013 
+
+CPI-GRUwE 0.3044 ± 0.0006 0.3604 ± 0.0005 0.2251 ± 0.0025 0.2895 ± 0.0017 0.4283 ± 0.0018 0.3823 ± 0.0009 0.1785 ± 0.0060 0.2817 ± 0.0045 0.0430 ± 0.0002 0.1196 ± 0.0005 
+
+CouplingFlow 0.4196 ± 0.0016 0.4604 ± 0.0014 0.4737 ± 0.0018 0.4794 ± 0.0010 0.7167 ± 0.0025 0.5490 ± 0.0013 0.4168 ± 0.0429 0.3353 ± 0.0075 0.1680 ± 0.0033 0.3088 ± 0.0035 
+
+CPNI-CouplingFlow 0.3067 ± 0.0004 0.3602 ± 0.0002 0.2392 ± 0.0019 0.2940 ± 0.0010 0.4561 ± 0.0013 0.3998 ± 0.0008 0.1928 ± 0.0086 0.2879 ± 0.0054 0.0428 ± 0.0002 0.1193 ± 0.0007 
+
+CPI-CouplingFlow 0.3043 ± 0.0005 0.3595 ± 0.0007 0.2279 ± 0.0020 0.2886 ± 0.0012 0.4324 ± 0.0073 0.3864 ± 0.0040 0.1932 ± 0.0096 0.2842 ± 0.0040 0.0421 ± 0.0004 0.1178 ± 0.0021 
+
+mTAND 0.3739 ± 0.0031 0.4243 ± 0.0028 0.5124 ± 0.0204 0.5055 ± 0.0100 0.8988 ± 0.0289 0.6472 ± 0.0147 0.4946 ± 0.0674 0.4889 ± 0.0214 0.0793 ± 0.0064 0.1991 ± 0.0102 
+
+CPNI-mTAND 0.3212 ± 0.0010 0.3728 ± 0.0010 0.2984 ± 0.0043 0.3487 ± 0.0027 0.6188 ± 0.0354 0.4965 ± 0.0136 0.4538 ± 0.0550 0.4721 ± 0.0261 0.0455 ± 0.0005 0.1277 ± 0.0006 
+
+Table 12: CS-CPNI-CPI comparison between representative channel-shared baselines and their parameter-matched channel-partitioned counterparts across five datasets. 
+
+Shared-Weight Channel-Partitioned Ablation 
+
+CPNI changes both how channel states are represented and how parameters are allocated. To separate the two, we evaluate parameter-matched shared-weight (SW) variants that apply a single model independently to each channel, so that each channel has its own state but all channels share parameters. As demonstrated in Table 13, CPNI outperforms SW in all six settings. For GRUwE, the SW variant does not consistently improve over its CS counterpart, whereas for CouplingFlow it does, suggesting that channel-specific parameters, which can capture heterogeneous channel dynamics, are important for realizing the gains from partitioning. 
+
+Models USHCN Physionet MIMIC-III GRUwE 0.1970 0.3265 0.4902 
+
+GRUwE-SW 0.2500 0.3112 0.4955 
+
+CPNI-GRUwE 0.1798 0.3071 0.4594 
+
+CouplingFlow 0.4168 0.4196 0.7167 
+
+CouplingFlow-SW 0.2971 0.3137 0.4964 
+
+CPNI-CouplingFlow 0.1928 0.3067 0.4561 
+
+Table 13: Shared-weight ablation: test MSE (mean over five seeds) of CS models, parameter-matched shared-weight per-channel variants (SW), and CPNI models with channel-specific parameters. 
+
+CPI-CPSI Comparison 
+
+Unrestricted cross-channel interactions can introduce noisy or spurious dependencies, motivating CPSI to restrict information exchange to a selected set of channel pairs. Compared with CPI, CPSI consistently improves both MSE and MAE on Physionet, MIMIC-IV, and MIMIC-III across all evaluated models. It also generally improves or matches performance on Activity, while gains on USHCN are model-dependent, with clear improvements for Warpformer and HyperIMTS. 
+
+Algorithm Physionet MIMIC-IV MIMIC-III USHCN Activity MSE MAE MSE MAE MSE MAE MSE MAE MSE MAE 
+
+CPI-GRUwE 0.3044 ± 0.0006 0.3604 ± 0.0005 0.2251 ± 0.0025 0.2895 ± 0.0017 0.4283 ± 0.0018 0.3823 ± 0.0009 0.1785 ± 0.0060 0.2817 ± 0.0045 0.0430 ± 0.0002 0.1196 ± 0.0005 
+
+CPSI-GRUwE 0.3030 ± 0.0004 0.3587 ± 0.0003 0.2229 ± 0.0008 0.2887 ± 0.0011 0.4204 ± 0.0024 0.3822 ± 0.0012 0.1792 ± 0.0071 0.2823 ± 0.0027 0.0428 ± 0.0004 0.1196 ± 0.0003 CPI-CouplingFlow 0.3043 ± 0.0005 0.3595 ± 0.0007 0.2279 ± 0.0020 0.2886 ± 0.0012 0.4324 ± 0.0073 0.3864 ± 0.0040 0.1932 ± 0.0096 0.2842 ± 0.0040 0.0421 ± 0.0004 0.1178 ± 0.0021 
+
+CPSI-CouplingFlow 0.3028 ± 0.0003 0.3584 ± 0.0008 0.2246 ± 0.0005 0.2876 ± 0.0007 0.4230 ± 0.0019 0.3827 ± 0.0022 0.1934 ± 0.0068 0.2844 ± 0.0028 0.0422 ± 0.0002 0.1178 ± 0.0015 CPI-GraFITi 0.3022 ± 0.0014 0.3606 ± 0.0013 0.2158 ± 0.0006 0.2810 ± 0.0004 0.3960 ± 0.0022 0.3718 ± 0.0017 0.1880 ± 0.0028 0.2815 ± 0.0024 0.0418 ± 0.0001 0.1157 ± 0.0008 
+
+CPSI-GraFITi 0.2974 ± 0.0014 0.3580 ± 0.0010 0.2154 ± 0.0006 0.2801 ± 0.0007 0.3903 ± 0.0063 0.3666 ± 0.0010 0.1893 ± 0.0017 0.2819 ± 0.0020 0.0418 ± 0.0002 0.1154 ± 0.0003 Warpformer 0.3084 ± 0.0007 0.3667 ± 0.0009 0.2742 ± 0.0023 0.3142 ± 0.0022 0.4869 ± 0.0007 0.4039 ± 0.0009 0.1854 ± 0.0065 0.2737 ± 0.0047 0.0539 ± 0.0007 0.1296 ± 0.0013 
+
+CPSI-Warpformer 0.3052 ± 0.0017 0.3618 ± 0.0022 0.2448 ± 0.0006 0.2972 ± 0.0004 0.4499 ± 0.0028 0.3947 ± 0.0014 0.1850 ± 0.0031 0.2734 ± 0.0030 0.0447 ± 0.0011 0.1229 ± 0.0020 HyperIMTS 0.2996 ± 0.0003 0.3598 ± 0.0002 0.2174 ± 0.0009 0.2837 ± 0.0007 0.3961 ± 0.0168 0.3720 ± 0.0114 0.1977 ± 0.0452 0.2733 ± 0.0082 0.0415 ± 0.0003 0.1144 ± 0.0009 
+
+CPSI-HyperIMTS 0.2978 ± 0.0008 0.3570 ± 0.0007 0.2106 ± 0.0015 0.2782 ± 0.0010 0.3876 ± 0.0035 0.3658 ± 0.0018 0.1970 ± 0.0312 0.2723 ± 0.0070 0.0415 ± 0.0002 0.1142 ± 0.0004 
+
+Table 14: CPI-CPSI comparison between models with unrestricted cross-channel interactions CPI and their selective-interaction CPSI counterparts across five datasets. 
+
+Density-matched controls. To test if CPSI’s improvements stem from its selection criterion rather than from reducing interaction density alone, we compare it with three masks that retain the same number of directed interactions: random sources with matched target in-degree (RS), random channel pairs (RP), and the top-ranked lagged-correlation pairs without bootstrap filtering (TK). As shown in Table 15, CPSI achieves the lowest MSE in all six settings, and its advantage over TK indicates that bootstrap-based reliability filtering contributes beyond correlation ranking. The effect of sparsification itself is model-dependent: for Warpformer, density-matched random masks already recover much of the gain over dense interactions, whereas for CouplingFlow they underperform the dense model. 
+
+Model Dataset Dense (CPI) RS RP TK CPSI CouplingFlow MIMIC-III 0.4324 0.4447 0.4468 0.4469 0.4230 
+
+MIMIC-IV 0.2279 0.2334 0.2306 0.2320 0.2246 Warpformer MIMIC-III 0.4869 0.4549 0.4577 0.4547 0.4499 
+
+MIMIC-IV 0.2742 0.2544 0.2512 0.2511 0.2448 HyperIMTS MIMIC-III 0.3961 0.3999 0.3983 0.3971 0.3876 
+
+MIMIC-IV 0.2174 0.2160 0.2154 0.2147 0.2106 
+
+Table 15: CPSI versus density-matched control masks (test MSE, mean over five seeds). RS: random sources with matched target in-degree; RP: random pairs; TK: top lagged-correlation pairs without bootstrap filtering. All masked variants retain the same number of directed interactions as CPSI. When Does Channel Partitioning Help? 
+
+To characterize the conditions under which CPNI is most beneficial, we relate the mean CS →CPNI MSE reduction across the four backbone pairs (Table 12) to the number of channels per sample, C/N , where C is the number of channels and N the number of samples (Table 4). As shown in Table 16, the MSE reduction tracks C/N (Spearman ρ = 0 .87 ), suggesting that partitioning helps most when data are limited relative to the number of channels. With only five datasets, however, this trend should be interpreted as indicative rather than conclusive. 
+
+Dataset C/N (×10 −3) Mean MSE reduction (%) Activity 8.8 39 
+
+MIMIC-IV 5.6 43 
+
+MIMIC-III 4.5 20 
+
+USHCN 4.5 18 
+
+Physionet 3.0 14 
+
+Table 16: Mean CS →CPNI MSE reduction across the four backbone pairs versus channels per sample ( C channels, N samples). 
+
+Computational Cost 
+
+Table 17 reports the time per batch and peak GPU memory of the CS, CPNI, CPI, and CPSI variants of the two strongest base models, measured with a batch size of 32 on the same GPU. Runtime is comparable across all variants, while peak memory increases moderately with channel partitioning and cross-channel interactions. CPSI applies a binary mask to dense attention and therefore targets generalization rather than computational savings; its runtime and memory match those of the corresponding CPI model. The mask itself is extracted once, offline, before training (see the CPSI section above).                                      
+
+> Models Physionet MIMIC-III Time (ms) Memory (GiB) Time (ms) Memory (GiB) GRUwE 71.6 0.12 79.9 0.54
+> CPNI-GRUwE 70.2 0.13 80.1 0.65
+> CPI-GRUwE 70.2 0.19 79.9 0.71
+> CPSI-GRUwE 70.5 0.22 80.0 0.70
+> CouplingFlow 120.1 0.11 139.2 0.55
+> CPNI-CouplingFlow 121.4 0.11 139.1 0.61
+> CPI-CouplingFlow 124.8 0.21 142.3 0.61
+> CPSI-CouplingFlow 124.9 0.21 141.4 0.61
+
+Table 17: Time per batch and peak GPU memory (batch size 32, same GPU) for CS, CPNI, CPI, and CPSI variants of GRUwE and CouplingFlow. 
+
+Hyperparameter Tuning 
+
+We perform model-specific hyperparameter tuning using the search spaces reported in Table 18. Here, dmodel denotes the hidden representation size, L denotes the number of model layers, and the number of attention heads controls the number of parallel attention operations. The remaining hyperparameters are architecture-specific: the number of flow layers and the recognition dimensions determine the capacity of CouplingFlow; and the number of reference points govern mTAND’s continuous-time attention mechanism. For each model and dataset, we select the configuration achieving the lowest validation loss. Model Hyperparameter search space GRU dmodel ∈ { 32 , 64 , 128 , 256 , 512 }; L ∈ { 1, 2, 4, 8}
+
+GRUwE dmodel ∈ { 32 , 64 , 128 , 256 , 512 }; L ∈ { 1, 2, 4}
+
+CouplingFlow dmodel ∈ { 25 , 50 , 100 , 200 }; flow layers ∈ { 1, 2, 4}; recognition dimension ∈ { 20 , 40 }
+
+mTAND dmodel ∈ { 32 , 64 , 128 , 256 , 512 }; attention heads ∈ { 1, 4, 8}; reference points ∈ { 8, 32 , 64 , 128 }
+
+GraFITi dmodel ∈ { 32 , 64 , 128 , 256 , 512 }; L ∈ { 1, 2, 4}; attention heads ∈ { 1, 4, 8}
+
+HyperIMTS dmodel ∈ { 32 , 64 , 128 , 256 , 512 }; L ∈ { 1, 2, 4}; attention heads ∈ { 1, 4, 8}
+
+Table 18: Model-specific hyperparameter grid search parameter values. 
+
+Parameter-matching protocol. For CS–CPNI pairs, we additionally adjust the hidden dimension H and the number of layers 
+
+L of the CS model during tuning so that its total number of trainable parameters is comparable to that of its CPNI counterpart. Table 19 reports the resulting configurations.                                 
+
+> Model USHCN Physionet MIMIC-IV CS CPNI CS CPNI CS CPNI GRU 64/1/14.0 16/2/16.2 128/1/68.4 16/1/58.8 256/2/695.4 32/1/633.7
+> GRUwE 32/2/25.6 16/2/24.2 128/4/817.0 32/2/680.9 128/4/866.4 16/2/484.9
+> CouplingFlow 25/1/24.0 16/2/18.8 100/4/263.3 32/2/358.3 200/2/444.6 16/2/376.1
+> mTAND 32/1/44.2 4/1/31.4 128/1/516.4 8/1/390.5 128/1/809.4 8/1/894.3
+
+Table 19: Configurations of parameter-matched CS–CPNI pairs, reported as hidden dimension H / number of layers L / total trainable parameters (thousands). 
+
+Simple Baselines 
+
+For reference, we report two simple per-channel predictors: the last observed value of each channel and the mean of each channel over the context window. Table 20 reports their MSE. 
+
+Baseline USHCN Physionet MIMIC-III Last observed value 0.737 0.408 0.587 
+
+Context mean 0.591 0.422 0.689 
+
+Table 20: Test MSE for simple baselines. 
+
+Computing Infrastructure 
+
+We used one server machine to deploy the experiments reported in the paper. This machine is equipped with 100 GB memory, one NVIDIA L40S GPU, with Intel Xeon Platinum 8462Y+ @ 2.80 GHz processor and 16 CPU cores.

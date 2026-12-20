@@ -1,0 +1,145 @@
+Title: Legendre Flow Matching: Compact Generative Modeling of Irregular Time Series
+
+URL Source: https://arxiv.org/pdf/2612.26460v1
+
+Published Time: Thu, 17 Dec 2026 03:10:21 GMT
+
+Number of Pages: 6
+
+Markdown Content:
+# Legendre Flow Matching: Compact Generative Modeling of Irregular Time Series 
+
+Michail Spitieris 1 and Massimiliano Ruocco 1,2 
+
+> 1
+
+SINTEF Digital, Trondheim, Norway 
+
+michail.spitieris@sintef.no  
+
+> 2
+
+Norwegian University of Science and Technology (NTNU), Trondheim, Norway 
+
+massimiliano.ruocco@ntnu.no 
+
+Abstract. Diffusion- and flow-based generative models for time series operate on the raw sequence, requiring expensive sequence architectures and a fully observed, regular grid. We propose Legendre Flow Matching (LFM) , which models the distribution of time-series windows in the coef-ficient space of a truncated Legendre expansion. The projection is a fixed least-squares map — no autoencoder — so the only trained component is a small MLP velocity field on the coefficients; the coordinates are inter-pretable, and the continuous-time basis lets partially observed contexts enter through the projection alone, with a light training augmentation making forecasts robust to 30 –50% missing context. One recipe serves both forecasting and generation, scoped by the truncation error to rela-tively smooth series. Across a standard forecasting benchmark spanning the smooth regime to the scoping boundary, LFM delivers competitive-to-best probabilistic accuracy and generates samples whose downstream predictive value matches that of real data; under substantial missing con-text it overtakes the strongest baselines even where it trails them when fully observed. 
+
+Keywords: Flow matching · Legendre polynomials · Irregular sampling · Probabilistic forecasting · Generative models. 
+
+## 1 Introduction 
+
+Denoising diffusion and flow matching are multi-purpose generative models for time series: one model of the data distribution can be reused for generation, probabilistic forecasting, imputation, and anomaly detection [4,8]. TSDiff [4] trains a single unconditional diffusion model and uses it to forecast, to refine other forecasters, and to synthesize training data. We revisit the representation 
+
+such models operate on, rather than the generative principle itself. These models act directly on the raw sequence, so at every sampling step the network must capture temporal dependence across hundreds of steps using dilated convolutions, recurrence, attention, or state-space layers. They also pre-suppose a fixed, fully observed grid: irregularly observed history must first be imputed, entangling the forecast with the imputation. A natural alternative is arXiv:2612.26460v1 [cs.LG] 16 Dec 2026 2 M. Spitieris and M. Ruocco 
+
+to model the distribution in a reduced representation; prior work uses Fourier-domain diffusion, trend–seasonality decompositions [13], or learned latents, but localized bases need scale selection and Fourier bases assume (quasi-)periodicity and uniform sampling. We instead use a global polynomial basis: each window is projected onto the first N +1 shifted Legendre polynomials and the distribution of the coeffi-cient vectors is learned with flow matching [6,9]. This has four consequences. (i) 
+
+The basis is continuous in time, so projection and reconstruction only evaluate polynomials at the observed timestamps: irregular or missing samples change the projection, not the model, and forecasting needs no imputation. (ii) The representation is compact ( N +1=51 ≪ L=360 ), so the velocity field is a small MLP rather than a sequence model and ODE sampling is cheap. (iii) The basis is fixed and data-independent: no scales, knots, or frequencies are chosen. (iv) 
+
+The coordinates are interpretable ( c0 the mean, c1 trend, c2 curvature, . . . ), so generation can be steered by editing coefficients. Orthogonal-polynomial projec-tions of signal history also underpin the Legendre Memory Unit [10] and HiPPO [3], which we repurpose as a generative state space. The price is approxima-tion error on rough signals, so we scope the method to datasets admitting a smooth representation, quantified by the truncation error (Sect. 4). Our contri-butions are LFM; its sampling-pattern-agnostic, thinning-robust conditioning; the smoothness criterion; and a preliminary benchmark evaluation. 
+
+## 2 Related Work 
+
+Diffusion and flow matching for time series. CSDI [8] uses conditional score-based diffusion for imputation and forecasting; TSDiff [4] trains uncondi-tionally and forecasts by self-guidance; TSFlow [5] brings flow matching with Gaussian-process priors. All act on the raw sequence over a fixed grid, han-dling missingness (where supported) by mask-conditioned training or mask-aware guidance; LFM acts on a spectral compression agnostic to the sampling pattern. 
+
+Reduced representations. Diffusion-TS [13] and Fourier/wavelet-domain diffusion [12] also shrink the modeling space, and latent diffusion learns an au-toencoder; ours is a fixed orthogonal projection with known truncation error, repurposing the LMU/HiPPO projection [10,3] from online memory to genera-tive state space. 
+
+## 3 Method 
+
+Legendre coefficient representation. Let x = ( x(t1), . . . , x (tL)) be a win-dow with timestamps rescaled to ti ∈ [0 , 1] , standardized by its scale (the mean absolute value of the observed context). With {Pn}Nn=0 the shifted Legendre polynomials, orthogonal on [0 , 1] , and Ψ ∈ RL×(N +1) , Ψ in = Pn(ti), the repre-sentation is the least-squares projection 
+
+c(x) = arg min  
+
+> c∈RN+1
+
+∥x − Ψ c∥22 = ( Ψ ⊤Ψ )−1Ψ ⊤x, ˜x = Ψ c, (1) Legendre Flow Matching 3Input window                     
+
+> x∈RL
+> Legendre projection ...P30
+> c= arg min
+> c′∥x−Ψc′∥22
+> = (Ψ ⊤Ψ) −1Ψ⊤x∈RN+1 vθ
+> c0∼ N (0 , I )c1∼q(c)
+> Flow matching
+> in RN+1 (Legendre coes)
+> Decode
+> ˜x= Ψ˜ c∈RL
+> context coecients cctx
+> (forecasting only)
+
+Fig. 1. Legendre Flow Matching. A window x is projected onto a fixed Legendre basis to coefficients c ∈ RN +1 ; a small flow-matching MLP vθ — the only learned component — transports a Gaussian prior to the coefficient distribution q(c); the fixed decoder maps a generated coefficient ˜c ∼ q(c) to a signal ˜x = Ψ ˜c (a new window, not a copy of the input). The same recipe yields unconditional generation and, conditioned on the context’s own coefficients cctx , forecasting (trained separately). Coefficients have fixed meanings (level, trend, . . . ), and the continuous-time basis lets irregular or missing observations change only the rows of Ψ .
+
+computed once per window; reconstruction is a single matrix product. Because (1) only evaluates Pn at the observed timestamps, missing values and irreg-ular grids change only the rows of Ψ , not the representation; and, as noted, the coordinates are interpretable, so generation is controllable by clamping or conditioning a subset of them. The projection is a low-pass operation: for win-dows with Sobolev regularity the truncation error decays algebraically in N (and super-algebraically for analytic signals) [11], but slowly for spiky or discontinu-ous signals — the reconstruction floor we scope around in Sect. 4. 
+
+Flow matching in coefficient space. We learn c1 ∼ q(c) with conditional flow matching [6]. With prior c0 ∼ N (0, IN +1 ), path cτ = (1 − τ )c0 + τ c1, and velocity vθ ,
+
+L(θ) = Eτ, (c0,c1)⃦⃦ vθ (cτ , τ, h) − (c1 − c0)⃦⃦ 22, (2) where h is an optional conditioning vector. Pairs (c0, c1) are coupled per mini-batch by exact optimal transport on the squared Euclidean cost [9], which straightens the paths. Since the state is a coefficient vector, vθ is a small MLP fed (cτ , τ ) directly; sampling integrates the ODE with 32 Euler steps. 
+
+Two modes. Generation uses vθ (cτ , τ ) with no conditioning: sample c0,integrate, decode ˜x = Ψ c1. Forecasting splits the window into a context ( Tobs 
+
+steps, possibly partial) and a horizon ( Tpred ); the context is summarized by its own Legendre coefficients cobs (degree Nobs ), and a zero-initialized FiLM gener-ator maps cobs to per-layer scales and shifts that modulate vθ . Two details make this robust under partial observation. The context projection is ridge-regularized (λ at 10 −2 of the mean Gram diagonal, train and test alike), since least-squares fits on thinned grids can be ill-conditioned; and training augments the condi-tioning: with probability 1/2 a batch’s context coefficients are recomputed from a random subset of points ( p ∼ U (0 .1, 0.5) removed, never beyond the evalua-tion maximum), exposing the conditioner to partial-observation statistics, while 4 M. Spitieris and M. Ruocco 
+
+the other half keep the full context so fully observed accuracy is preserved. At test time we draw K=100 samples, decode, and read out the horizon, with scale computed from observed context values only. 
+
+## 4 Experimental Setup 
+
+Datasets. We follow the TSDiff benchmark protocol [4] (univariate GluonTS [1] datasets) and keep the subset whose windows admit an accurate truncated Legendre representation, measured by the median R2 of the N -term reconstruc-tion over training windows. Exchange (context Tobs =360 , horizon Tpred =30 , me-dian R2=0 .98 ) and M4-Hourly ( 312 /48 , 0.96 ) pass; KDD ( 312 /48 , R2=0 .85 )sits at the boundary and is included to probe it; spiky count-valued sets such as UberTLC ( R2 ≈ 0.33 even after a log transform) are excluded by design. 
+
+Implementation. We use N = 50 (51 coefficients) for all datasets, and context degree Nobs = 30 (60 for KDD, where it lifts the median context-fit 
+
+R2 from 0.81 to 0.92 ). The velocity MLP has 4×256 hidden units ( 6×512 for M4-Hourly and KDD), with a zero-initialized FiLM generator when conditional, and trains for 50 K steps (batch 128 , AdamW, lr 3 × 10 −4 cosine, clip 0.5) with exact-EMD mini-batch OT. We report mean ± std over 3 seeds with the training-window pool fixed. 
+
+Tasks, metrics, baselines. Forecasting uses CRPS, the mean quantile loss over the nine deciles [2] from K=100 paths, as in TSDiff. For irregular contexts, a fraction p ∈ { 0.3, 0.5} of context points is removed uniformly at random before forecasting and the context projection is fit on the survivors — no imputation, no retraining. Generation uses the linear predictive score (LPS) [4]: a ridge forecaster trained on 10 ,000 synthetic windows, scored on real test data (lower is better; real data is the oracle). Baselines are those reported by TSDiff [4], including DeepAR [7], CSDI [8], and the TSDiff variants. 
+
+## 5 Results 
+
+Forecasting. On the fully observed benchmark (Table 1) LFM is competitive despite carrying no sequence model: the best CRPS on M4-Hourly ( 0.032 vs. TSDiff-Q’s 0.036 ) and, on Exchange, beating both TSDiff variants ( 0.009 vs. 
+
+0.011 /0.013 ), behind only TFT and ARIMA on that near-random-walk series. Sampling is cheap: K=100 paths take 32 Euler steps of a ∼0.3M-parameter MLP in R51 (∼50 ms/window), versus TSDiff’s 100 denoising steps over all L=360 
+
+positions. KDD behaves as the scoping predicts: at the boundary ( R2=0 .85 )LFM ( 0.376 ) trails the diffusion baselines (TSDiff-Q 0.311 ) yet beats DeepAR, Transformer, and the classical methods. 
+
+Irregularly observed context. With the thinning augmentation, fore-casts stay nearly flat as context points are removed (Table 2): at p=0 .5 Ex-change moves 0.009 →0.013 and M4-Hourly 0.032 →0.039 , matching TSDiff’s mask-aware robustness ( 0.012 on Exchange) but with no imputation, no mask-conditioned network, and no change to the model — only the rows of Ψ in the Legendre Flow Matching 5
+
+Table 1. Forecasting CRPS (mean ± std over 3 seeds; lower is better) on two smooth TSDiff-benchmark datasets (Exchange, M4-Hourly) and one at the scoping boundary (KDD). Baselines quoted from [4]. Best per column in bold, second best underlined. Method Exchange M4-Hourly KDD Seasonal Naive 0.011 ± 0.000 0.048 ± 0.000 0.561 ± 0.000 
+
+ARIMA 0.008 ± 0.000 0.044 ± 0.001 0.547 ± 0.003 
+
+DeepAR 0.011 ± 0.003 0.052 ± 0.006 0.414 ± 0.027 
+
+Transformer 0.010 ± 0.000 0.040 ± 0.014 0.411 ± 0.021 
+
+TFT 0.007 ± 0.000 0.039 ± 0.001 0.581 ± 0.053 
+
+CSDI 0.033 ± 0.014 0.040 ± 0.003 0.318 ± 0.002 
+
+TSDiff-Cond 0.013 ± 0.002 0.039 ± 0.006 0.754 ± 0.007 
+
+TSDiff-Q 0.011 ± 0.001 0.036 ± 0.001 0.311 ± 0.026 
+
+LFM (ours) 0.009 ± 0.000 0.032 ± 0.000 0.376 ± 0.019 
+
+Table 2. Forecasting with irregularly observed context: CRPS when a fraction p of context points is removed uniformly at random before forecasting (LFM is the thinning-augmented model; p=0 is the last row of Table 1). TSDiff values ( p=0 .5, random missing) quoted from [4]; M4-Hourly is not in their missing-data study. Bold: best KDD result at p=0 .5 across methods. Method Exchange M4-Hourly KDD 
+
+p = 0 .5 TSDiff-Cond 0.012 ± 0.004 — 0.757 ± 0.024 
+
+TSDiff-Q 0.013 ± 0.000 — 0.397 ± 0.042 
+
+p = 0 .3 LFM (ours) 0.009 ± 0.001 0.034 ± 0.001 0.382 ± 0.018 
+
+p = 0 .5 LFM (ours) 0.013 ± 0.001 0.039 ± 0.003 0.381 ± 0.018 
+
+context projection change. On KDD the ranking flips: TSDiff-Q loses 28% under thinning ( 0.311 →0.397 ) while LFM moves just 1% (0.376 →0.381 ), making LFM the most accurate method at p=0 .5 on a dataset it trails when fully observed. The augmentation leaves fully observed accuracy intact. 
+
+Generation. The same coefficient space generates unconditionally, assessed by the LPS. On Exchange LFM scores 0.011 — equal to the real-data oracle and the best generator (TSDiff 0.012 ), so the coefficient flow captures the smooth Exchange distribution almost exactly. The heterogeneous M4-Hourly mix ( 0.181 )trails TSDiff ( 0.045 ): a rough marginal is harder to model unconditionally than its conditional forecast, which we leave to future work. The point is qualitative — one representation and recipe yield both tasks. 
+
+## 6 Conclusion 
+
+LFM models time series in the coefficient space of a truncated Legendre ex-pansion taken directly from raw signals: a fixed projection replaces the autoen-coder, the only learned part is a small MLP on 51 interpretable coefficients, and 6 M. Spitieris and M. Ruocco 
+
+an irregularly observed context changes only the projection — a light training augmentation then makes the forecast robust to 30 –50% missing points. On the TSDiff benchmark LFM gives the best CRPS on M4-Hourly, beats both TSDiff variants on Exchange, and matches real-data quality in Exchange generation; on the boundary dataset KDD it trails the diffusion baselines when fully observed — as the smoothness scope predicts — yet overtakes them under 50% miss-ing context. Next we plan a formal approximation-error analysis, evaluation on natively irregular datasets, and extensions to imputation and anomaly detection. 
+
+## References 
+
+1. Alexandrov, A., Benidis, K., Bohlke-Schneider, M., Flunkert, V., Gasthaus, J., Januschowski, T., Maddix, D.C., Rangapuram, S., Salinas, D., Schulz, J., Stella, L., Türkmen, A.C., Wang, Y.: GluonTS: Probabilistic and neural time series modeling in Python. Journal of Machine Learning Research 21 (116), 1–6 (2020) 2. Gneiting, T., Raftery, A.E.: Strictly proper scoring rules, prediction, and estima-tion. Journal of the American Statistical Association 102 (477), 359–378 (2007) 3. Gu, A., Dao, T., Ermon, S., Rudra, A., Ré, C.: HiPPO: Recurrent memory with optimal polynomial projections. In: Advances in Neural Information Processing Systems (NeurIPS) (2020) 4. Kollovieh, M., Ansari, A.F., Bohlke-Schneider, M., Zschiegner, J., Wang, H., Wang, Y.: Predict, refine, synthesize: Self-guiding diffusion models for probabilis-tic time series forecasting. In: Advances in Neural Information Processing Systems (NeurIPS) (2023) 5. Kollovieh, M., Lienen, M., Lüdke, D., Schwinn, L., Günnemann, S.: Flow matching with Gaussian process priors for probabilistic time series forecasting. In: Interna-tional Conference on Learning Representations (ICLR) (2025) 6. Lipman, Y., Chen, R.T.Q., Ben-Hamu, H., Nickel, M., Le, M.: Flow matching for generative modeling. In: International Conference on Learning Representations (ICLR) (2023) 7. Salinas, D., Flunkert, V., Gasthaus, J., Januschowski, T.: DeepAR: Probabilistic forecasting with autoregressive recurrent networks. International Journal of Fore-casting 36 (3), 1181–1191 (2020) 8. Tashiro, Y., Song, J., Song, Y., Ermon, S.: CSDI: Conditional score-based diffusion models for probabilistic time series imputation. In: Advances in Neural Information Processing Systems (NeurIPS) (2021) 9. Tong, A., Fatras, K., Malkin, N., Huguet, G., Zhang, Y., Rector-Brooks, J., Wolf, G., Bengio, Y.: Improving and generalizing flow-based generative models with mini-batch optimal transport. Transactions on Machine Learning Research (2024) 10. Voelker, A.R., Kajić, I., Eliasmith, C.: Legendre memory units: Continuous-time representation in recurrent neural networks. In: Advances in Neural Information Processing Systems (NeurIPS) (2019) 11. Wang, H., Xiang, S.: On the convergence rates of Legendre approximation. Math-ematics of Computation 81 (278), 861–877 (2012) 12. Wang, Y.H., Milenkovic, O.: WaveletDiff: Multilevel wavelet diffusion for time series generation. arXiv preprint arXiv:2510.11839 (2025) 13. Yuan, X., Qiao, Y.: Diffusion-TS: Interpretable diffusion for general time series gen-eration. In: International Conference on Learning Representations (ICLR) (2024)
